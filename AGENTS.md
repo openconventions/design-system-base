@@ -1,0 +1,25 @@
+# AGENTS.md – design-system-base
+
+This repository is part of Open Conventions, a public, neutral standard. It defines the
+design-system vocabulary, modes, outputs and checks that organisations inherit.
+
+## Commands
+
+Tools come from the Nix dev shell (`nix develop` or direnv).
+
+- `scripts/check` – the check gate: licences (REUSE), EditorConfig, Markdown, links and anchors,
+  typos, JSON Schemas. Green before every commit.
+
+## Hard rules
+
+- Everything is written in English.
+- Never name or show a real organisation, brand, person or customer; examples use the fictional
+  "Example Co", reserved domains (`example.com`) and artwork drawn for this repository. Open
+  standards, platforms and reference tools may be named.
+- The vocabulary fixes names, never values; do not add sizes, colours or breakpoint values to it.
+- `vocabulary/v1.json` and `schemas/v1/` are contracts: renaming or removing a name needs a new
+  major version and a `$deprecated` path first.
+- Requirements are outcomes (modes switch by selector and system setting), not techniques of one
+  converter.
+- Every change goes into `CHANGELOG.md` under "Unreleased".
+- Commit, push, tag and publish only on the operator's explicit instruction.
