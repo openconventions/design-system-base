@@ -1,0 +1,131 @@
+{
+  "surface": {
+    "$type": "color",
+    "canvas": {
+      "$value": "{color.palette.night}",
+      "$description": "Page background"
+    },
+    "default": {
+      "$value": "{color.gray.900}",
+      "$description": "Default surface"
+    },
+    "raised": {
+      "$value": "{color.gray.800}",
+      "$description": "Raised surface"
+    },
+    "inverse": {
+      "$value": "{color.palette.paper}",
+      "$description": "Inverse surface"
+    },
+    "scrim": {
+      "$value": "{color.black.a70}",
+      "$description": "Scrim behind dialogs"
+    }
+  },
+  "content": {
+    "$type": "color",
+    "default": {
+      "$value": "{color.gray.50}",
+      "$description": "Default text"
+    },
+    "muted": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9725,
+          0.9804,
+          0.9882
+        ],
+        "alpha": 0.72,
+        "hex": "#f8fafc"
+      },
+      "$description": "Secondary text"
+    },
+    "subtle": {
+      "$value": "{color.gray.400}",
+      "$description": "Tertiary text"
+    },
+    "inverse": {
+      "$value": "{color.palette.ink}",
+      "$description": "Text on the inverse surface"
+    },
+    "on-action": {
+      "$value": "{color.palette.ink}",
+      "$description": "Text on action"
+    },
+    "on-danger": {
+      "$value": "{color.palette.ink}",
+      "$description": "Text on danger"
+    },
+    "on-x-loyalty": {
+      "$value": "{color.palette.ink}",
+      "$description": "Text on the loyalty fill"
+    }
+  },
+  "border": {
+    "$type": "color",
+    "default": {
+      "$value": "{color.gray.700}",
+      "$description": "Dividers"
+    },
+    "input": {
+      "$value": "{color.gray.500}",
+      "$description": "Borders of inputs"
+    },
+    "focus": {
+      "$value": "{color.blue.300}",
+      "$description": "Focus ring"
+    }
+  },
+  "action": {
+    "$type": "color",
+    "default": {
+      "$value": "{color.palette.teal-light}",
+      "$description": "Fill of primary controls"
+    },
+    "hover": {
+      "$value": "{color.palette.paper}",
+      "$description": "Hovered primary controls"
+    },
+    "text": {
+      "$value": "{color.palette.teal-light}",
+      "$description": "Links and text buttons"
+    }
+  },
+  "brand": {
+    "$type": "color",
+    "default": {
+      "$value": "{color.palette.teal-light}",
+      "$description": "Identity colour"
+    }
+  },
+  "danger": {
+    "$type": "color",
+    "default": {
+      "$value": "{color.red.300}",
+      "$description": "Destructive fill"
+    },
+    "text": {
+      "$value": "{color.red.300}",
+      "$description": "Error text"
+    }
+  },
+  "x-loyalty": {
+    "$type": "color",
+    "default": {
+      "$value": "{color.violet.300}",
+      "$description": "Loyalty programme fill"
+    },
+    "text": {
+      "$value": "{color.violet.300}",
+      "$description": "Loyalty programme text"
+    }
+  },
+  "shadow": {
+    "color": {
+      "$type": "color",
+      "$value": "{color.black.a40}",
+      "$description": "Shadow colour"
+    }
+  }
+}

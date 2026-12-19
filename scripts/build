@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Builds dist/, the release of design-system-base that design systems vendor.
+
+    scripts/build            write dist/
+    scripts/build --check    rebuild in a temporary folder and compare with dist/
+
+dist/ holds the pipeline (tools/ with the shared release library of handbook-base), the
+vocabulary, the schemas (with the release manifest schema of handbook-base) and the pinned
+Terrazzo packages (package.json, package-lock.json), listed in manifest.json and SHA256SUMS
+(spec/releases.md of handbook-base). An existing dist/ is replaced only if it is empty or an
+earlier release of this base.
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import ds  # noqa: E402
+import oc_release  # noqa: E402
+
+NAME = "openconventions/design-system-base"
+FILES = {
+    "tools/ds.py": "tools/ds.py",
+    "tools/terrazzo.mjs": "tools/terrazzo.mjs",
+    "tools/oc_release.py": "external/handbook-base/tools/oc_release.py",
+    "vocabulary/v1.json": "vocabulary/v1.json",
+    "schemas/v1/config.schema.json": "schemas/v1/config.schema.json",
+    "schemas/handbook-base/v1/manifest.schema.json": "external/handbook-base/schemas/v1/manifest.schema.json",
+    "package.json": "package.json",
+    "package-lock.json": "package-lock.json",
+}
+EXECUTABLE = ["tools/ds.py"]
+
+
+def build(dist):
+    for target, source in FILES.items():
+        path = dist / target
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / source, path)
+        path.chmod(0o755 if target in EXECUTABLE else 0o644)
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    manifest = oc_release.write_manifest(dist, NAME, version, executable=EXECUTABLE)
+    problems = ds.manifest_problems(manifest)
+    if problems:
+        raise ds.Failure(problems)
+    oc_release.write_sha256sums(dist)
+
+
+def main(argv):
+    dist = ROOT / "dist"
+    with tempfile.TemporaryDirectory(prefix="dsb-") as tmp:
+        fresh = Path(tmp) / "dist"
+        build(fresh)
+        if argv[1:] == ["--check"]:
+            problems = ds.differences(fresh, dist)
+            problems += oc_release.verify(dist) if dist.is_dir() else []
+            for problem in problems:
+                print(problem)
+            print(f"dist: {'up to date' if not problems else 'stale, run scripts/build'}")
+            return 1 if problems else 0
+        if argv[1:]:
+            print(__doc__, file=sys.stderr)
+            return 2
+        problem = oc_release.replace_problem(dist, NAME)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+        if dist.exists():
+            shutil.rmtree(dist)
+        shutil.copytree(fresh, dist)
+    print(f"dist: {len(FILES)} file(s), manifest.json, SHA256SUMS")
+    return 0
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    sys.exit(main(sys.argv))

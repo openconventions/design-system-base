@@ -1,0 +1,1203 @@
+#!/usr/bin/env python3
+"""The design-system pipeline of Open Conventions (spec/ of design-system-base).
+
+    python3 tools/ds.py install <ds-dir>
+    python3 tools/ds.py check <ds-dir>
+    python3 tools/ds.py build <ds-dir> --out <dist> [--check]
+
+`install` copies the base's package.json and package-lock.json into <ds-dir>/.ds-tools/ and runs
+`npm ci` there, the only step that needs network. `check` validates design-system.json, resolves
+every permutation of the resolver with Terrazzo and checks token names, modifiers, colours,
+contrast in every permutation and scales. `build` runs the same checks and writes dist/ (json,
+css, ts, fonts, catalog, manifest.json, SHA256SUMS); with `--check` it rebuilds in a temporary
+folder and compares the result with <dist> instead.
+
+Needs Python 3 with jsonschema, Node.js and the Terrazzo packages pinned in the base's
+package-lock.json: installed next to the base (its own repository) or by `install` in
+<ds-dir>/.ds-tools/ (spec/outputs.md, reference pipeline).
+"""
+
+import argparse
+import html
+import itertools
+import json
+import math
+import os
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent
+BASE = TOOLS.parent
+sys.dont_write_bytecode = True  # a vendored base must stay identical to its manifest
+sys.path[:0] = [str(TOOLS), str(BASE / "external" / "handbook-base" / "tools")]
+import oc_release  # noqa: E402
+from jsonschema import Draft202012Validator  # noqa: E402
+
+CONFIG = "design-system.json"
+STANDARD = "openconventions/design-system-base"
+DS_TOOLS = ".ds-tools"  # the Terrazzo installation of a design system (`install`), git-ignored
+# The release manifest schema of handbook-base: in dist/ of this base, else vendored in the repo.
+MANIFEST_SCHEMAS = [
+    BASE / "schemas" / "handbook-base" / "v1" / "manifest.schema.json",
+    BASE / "external" / "handbook-base" / "schemas" / "v1" / "manifest.schema.json",
+]
+SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?")
+SEGMENT = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+THRESHOLDS = {
+    "AA": {"text": 4.5, "large-text": 3.0, "non-text": 3.0},
+    "AAA": {"text": 7.0, "large-text": 4.5, "non-text": 3.0},
+}
+# System settings per modifier context (spec/modes.md); the default context needs none.
+MEDIA = {
+    ("colorScheme", "light"): "(prefers-color-scheme: light)",
+    ("colorScheme", "dark"): "(prefers-color-scheme: dark)",
+    ("contrast", "high"): "(prefers-contrast: more)",
+    ("motion", "reduced"): "(prefers-reduced-motion: reduce)",
+}
+IMPLEMENTED = {"json", "contrast", "css", "ts", "catalog"}
+SCHEMES = {"light", "dark"}  # contexts of colorScheme that set the CSS color-scheme
+# Scales whose values must not decrease (or, for the type ladder, not increase) in this order.
+LADDERS = [
+    ("text", ["display", "title-1", "title-2", "title-3", "body", "body-small"], -1),
+    ("duration", ["instant", "fast", "base", "slow"], 1),
+    ("size", ["control-small", "control-medium", "control-large"], 1),
+    ("size", ["icon-small", "icon-medium", "icon-large"], 1),
+]
+REM = 16  # px per rem for flat values
+
+
+class Failure(Exception):
+    """A list of problems that stops the pipeline."""
+
+    def __init__(self, problems):
+        super().__init__("\n".join(problems))
+        self.problems = problems
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def dumps(data):
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def label(input):
+    return ", ".join(f"{k}={v}" for k, v in input.items()) or "default"
+
+
+# --- configuration and Terrazzo ----------------------------------------------------------------
+
+
+def load_config(ds_dir):
+    path = ds_dir / CONFIG
+    try:
+        config = read_json(path)
+    except (OSError, ValueError) as error:
+        raise Failure([f"{path}: {error}"])
+    schema = read_json(BASE / "schemas" / "v1" / "config.schema.json")
+    problems = [
+        f"{CONFIG}: {'/'.join(map(str, e.absolute_path)) or '(root)'}: {e.message}"
+        for e in Draft202012Validator(schema).iter_errors(config)
+    ]
+    for output in sorted(set(config.get("outputs", [])) - IMPLEMENTED):
+        problems.append(f"{CONFIG}: outputs: {output!r} is not built by this pipeline yet")
+    if problems:
+        raise Failure(problems)
+    return config
+
+
+def check_base():
+    """A vendored release of this base must match its manifest before it is trusted."""
+    if (BASE / oc_release.MANIFEST).is_file():
+        problems = oc_release.verify(BASE)
+        if problems:
+            raise Failure([f"design-system base {BASE}: {p}" for p in problems])
+
+
+def pinned():
+    """Exact versions of every Terrazzo package in the base's package-lock.json."""
+    packages = read_json(BASE / "package-lock.json")["packages"]
+    return {
+        key.removeprefix("node_modules/"): meta["version"]
+        for key, meta in sorted(packages.items())
+        if re.fullmatch(r"node_modules/@terrazzo/[^/]+", key)
+    }
+
+
+def check_modules(modules):
+    """Problems of a node_modules folder against the pinned Terrazzo versions."""
+    problems = []
+    for package, version in pinned().items():
+        meta = modules / package / "package.json"
+        found = read_json(meta)["version"] if meta.is_file() else "missing"
+        if found != version:
+            problems.append(f"{modules}: {package} is {found}, the base pins {version}")
+    return problems
+
+
+def node_modules(ds_dir):
+    """The node_modules with the pinned Terrazzo: next to this base (its own repository), else in
+    <ds-dir>/.ds-tools/ as `install` wrote it. Never searched above the design system."""
+    if (BASE / "node_modules" / "@terrazzo" / "cli" / "package.json").is_file():
+        modules, again = BASE / "node_modules", f"run `npm ci --ignore-scripts` in {BASE} again"
+    else:
+        again = f"run `ds.py install {ds_dir}` again"
+        tools = ds_dir / DS_TOOLS
+        if not (tools / "node_modules" / "@terrazzo" / "cli" / "package.json").is_file():
+            raise Failure([f"Terrazzo not installed: run `ds.py install {ds_dir}` (needs network once)"])
+        for name in ("package.json", "package-lock.json"):
+            copy = tools / name
+            if not copy.is_file() or copy.read_bytes() != (BASE / name).read_bytes():
+                raise Failure([f"{copy} differs from the base's {name}: run `ds.py install {ds_dir}` again"])
+        modules = tools / "node_modules"
+    problems = check_modules(modules)
+    if problems:
+        raise Failure(problems + [again])
+    return modules
+
+
+def install(ds_dir):
+    """Copies the base's package files into <ds-dir>/.ds-tools/ and runs `npm ci` there."""
+    check_base()
+    tools = ds_dir / DS_TOOLS
+    tools.mkdir(parents=True, exist_ok=True)
+    write(tools / ".gitignore", "# Written by ds.py install; the installation stays out of Git.\n*\n")
+    for name in ("package.json", "package-lock.json"):
+        shutil.copyfile(BASE / name, tools / name)
+    command = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+    try:
+        run = subprocess.run(command, cwd=tools, check=False)
+    except FileNotFoundError:
+        raise Failure(["npm not found: enter the dev shell (Node.js is needed for Terrazzo)"])
+    if run.returncode:
+        raise Failure([f"{tools}: `{' '.join(command)}` failed"])
+    problems = check_modules(tools / "node_modules")
+    if problems:
+        raise Failure(problems)
+    return tools
+
+
+def entry(modules, package, subpath="."):
+    """File URL of a package export, for import from a configuration outside the package's tree."""
+    meta = read_json(modules / package / "package.json")
+    exports = meta.get("exports", {})
+    exports = {".": exports} if isinstance(exports, str) else exports
+    target = exports.get(subpath) or (meta.get("main") if subpath == "." else None)
+    if isinstance(target, dict):
+        target = target.get("import") or target.get("default")
+    return (modules / package / target).resolve().as_uri()
+
+
+def terrazzo(modules, workdir, resolver, imports, plugins):
+    """Writes a Terrazzo configuration into workdir, runs `tz build` and returns the output dir."""
+    out = workdir / "out"
+    lines = [f"import {names} from {json.dumps(url)};" for names, url in imports]
+    lines.append(
+        "export default "
+        + f"{{ tokens: [{json.dumps(str(resolver))}], outDir: {json.dumps(str(out) + '/')}, "
+        + f"plugins: [{plugins}] }};"
+    )
+    config = workdir / "terrazzo.config.mjs"
+    write(config, "\n".join(lines) + "\n")
+    cli = modules / "@terrazzo" / "cli" / "bin" / "cli.js"
+    try:
+        run = subprocess.run(
+            ["node", str(cli), "build", "--config", str(config)],
+            cwd=workdir, capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError:
+        raise Failure(["node not found: enter the dev shell (Node.js is needed for Terrazzo)"])
+    if run.returncode:
+        raise Failure([f"Terrazzo failed for {resolver}:", (run.stdout + run.stderr).strip()])
+    if run.stderr.strip():  # warnings of a successful run
+        print(run.stderr.rstrip(), file=sys.stderr)
+    return out
+
+
+def resolve(ds_dir, config, modules, workdir):
+    """Every permutation's semantic tokens, resolved by Terrazzo (tools/terrazzo.mjs)."""
+    resolver = (ds_dir / config["resolver"]).resolve()
+    imports = [("{ resolvedPlugin }", (TOOLS / "terrazzo.mjs").as_uri())]
+    out = terrazzo(modules, workdir / "resolve", resolver, imports, "resolvedPlugin()")
+    return read_json(out / "resolved.json")
+
+
+# --- checks -------------------------------------------------------------------------------------
+
+
+def role_pattern(entry):
+    return re.compile("^" + re.escape(entry).replace(r"\*", r"[^.]+") + "$")
+
+
+def name_problems(token_id, vocabulary):
+    """Problems of one semantic token name against vocabulary/v1.json (spec/vocabulary.md)."""
+    own, excluded = vocabulary["ownPrefix"], set(vocabulary["excluded"])
+    parts = token_id.split(".")
+    bad = [p for p in parts if p in excluded or p.removeprefix("on-") in excluded]
+    if bad:
+        return [f"{token_id}: uses the excluded name {bad[0]!r} (spec/vocabulary.md)"]
+    odd = [p for p in parts if not SEGMENT.fullmatch(p)]
+    if odd:
+        return [f"{token_id}: {odd[0]!r} is not lower-case ASCII letters, digits and hyphens"]
+    category, rest = parts[0], parts[1:]
+    if category.startswith(own):
+        return []
+    known = category in vocabulary["groups"] or category in vocabulary["intents"]
+    if known and any(p.startswith(own) for p in rest):  # an own role, variant or state
+        index = next(i for i, p in enumerate(rest) if p.startswith(own))
+        prefix, tail = rest[:index], rest[index + 1 :]
+        if not prefix:  # an own role: <category>.x-<role>[.x-<variant>][.<state>]
+            ok = (len(tail) <= 2 and all(p.startswith(own) for p in tail[:1] if len(tail) == 2)
+                  and all(p in vocabulary["states"] or p.startswith(own) for p in tail[-1:]))
+            return [] if ok else [f"{token_id}: an own role takes [.{own}<variant>][.<state>]"]
+        # An own variant or state after a known role (or intent emphasis), followed at most by a
+        # state or another own name: surface.raised.x-glass.hover, action.default.x-dragged.
+        tail_ok = len(tail) <= 1 and all(p in vocabulary["states"] or p.startswith(own) for p in tail)
+        if (tail_ok and prefix[-1] not in vocabulary["states"]
+                and not name_problems(".".join([category, *prefix]), vocabulary)):
+            return []
+    if category in vocabulary["groups"]:
+        role = ".".join(rest)
+        if rest[-1:] and rest[-1] in vocabulary["states"]:  # <category>.<role>[.<variant>].<state>
+            role = ".".join(rest[:-1]) or role
+        if any(role_pattern(e).match(role) for e in vocabulary["groups"][category]):
+            return []
+        head, _, last = role.rpartition(".")
+        if head and last.startswith(own) and any(  # an own step of a fixed scale: font.weight.x-black
+                e.rpartition(".")[0] == head for e in vocabulary["groups"][category]):
+            return []
+        allowed = ", ".join(vocabulary["groups"][category])
+        return [f"{token_id}: {role!r} is not a role of {category!r} ({allowed}) nor own ({own}…)"]
+    if category in vocabulary["intents"]:
+        order = [vocabulary["emphasis"], vocabulary["variants"], vocabulary["states"]]
+        position = 0
+        for part in rest:
+            while position < len(order) and part not in order[position]:
+                position += 1
+            if position == len(order):
+                break
+            position += 1
+        else:
+            if rest:
+                return []
+        return [f"{token_id}: an intent takes [emphasis][.text][.state], e.g. {category}.hover"]
+    return [f"{token_id}: unknown category {category!r} (not in the vocabulary, not {own}…)"]
+
+
+def modifier_problems(modifiers, sets, vocabulary):
+    own = vocabulary["ownPrefix"]
+    problems = [] if "semantic" in sets else ["resolver: no set named 'semantic' (spec/modes.md)"]
+    for name, modifier in modifiers.items():
+        known = vocabulary["modifiers"].get(name)
+        if known is None and not name.startswith(own):
+            problems.append(f"resolver: modifier {name!r} is neither reserved nor own ({own}…)")
+        for context in modifier["contexts"]:
+            if known and "*" not in known and context not in known and not context.startswith(own):
+                problems.append(f"resolver: {name} context {context!r} is not one of {known}")
+        if modifier["default"] not in modifier["contexts"]:
+            problems.append(f"resolver: modifier {name!r} needs a default context")
+    return problems
+
+
+def rgba(value):
+    """sRGB components and alpha of a DTCG colour; other colour spaces use their hex fallback."""
+    if not isinstance(value, dict):
+        raise ValueError(f"not a DTCG colour object: {value!r}")
+    if value.get("colorSpace") == "srgb":
+        rgb = [0.0 if c == "none" else float(c) for c in value["components"]]
+        if len(rgb) != 3:
+            raise ValueError("an sRGB colour needs three components")
+    elif re.fullmatch(r"#[0-9a-fA-F]{6}", str(value.get("hex", ""))):
+        rgb = [int(value["hex"][i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    else:
+        raise ValueError(f"colour space {value.get('colorSpace')!r} without an sRGB hex fallback")
+    alpha = value.get("alpha", 1)
+    return rgb, 1.0 if alpha == "none" else float(alpha)
+
+
+def colours_of(token):
+    """The colour values inside a token: a colour, a border's colour, every shadow layer's colour
+    and every gradient stop's colour."""
+    kind, value = token["$type"], token["$value"]
+    if kind == "color":
+        return [value]
+    if kind == "border":
+        return [value["color"]]
+    if kind == "shadow":
+        return [layer["color"] for layer in (value if isinstance(value, list) else [value])]
+    if kind == "gradient":
+        return [stop["color"] for stop in value]
+    return []
+
+
+def colour_problems(resolved):
+    """Every colour of every permutation must have an sRGB value (spec/checks.md)."""
+    problems = []
+    for permutation in resolved["permutations"]:
+        where = label(permutation["input"])
+        for token_id, token in permutation["tokens"].items():
+            try:
+                for value in colours_of(token):
+                    rgba(value)
+            except (KeyError, TypeError, ValueError) as error:
+                problems.append(f"colour: {token_id} [{where}]: {error}")
+    return problems
+
+
+def over(fg, bg):
+    """fg (components, alpha) composited over an opaque bg."""
+    rgb, alpha = fg
+    return [alpha * f + (1 - alpha) * b for f, b in zip(rgb, bg[0])], 1.0
+
+
+def luminance(rgb):
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def ratio(a, b):
+    la, lb = sorted([luminance(a), luminance(b)], reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def colour(tokens, token_id):
+    token = tokens.get(token_id)
+    if not token or token["$type"] != "color":
+        raise ValueError(f"{token_id} is not a colour token")
+    return rgba(token["$value"])
+
+
+def contrast(resolved, config):
+    """The contrast report (json/contrast.json) and its misses, for every pair and permutation."""
+    level = config["contrast"].get("level", "AA")
+    report, problems = {"level": level, "pairs": []}, []
+    for pair in config["contrast"]["pairs"]:
+        kind = pair.get("kind", "text")
+        under = pair.get("over", "surface.default")
+        minimum = THRESHOLDS[level][kind]
+        entry = {**pair, "kind": kind, "minimum": minimum, "permutations": []}
+        for permutation in resolved["permutations"]:
+            tokens, where = permutation["tokens"], label(permutation["input"])
+            name = f"{pair['foreground']} on {pair['background']} [{where}]"
+            try:
+                fg, bg = colour(tokens, pair["foreground"]), colour(tokens, pair["background"])
+                if bg[1] < 1:
+                    base = colour(tokens, under)
+                    if base[1] < 1:
+                        raise ValueError(f"{under} under a translucent background must be opaque")
+                    bg = over(bg, base)
+            except (ValueError, KeyError) as error:
+                problems.append(f"contrast: {name}: {error}")
+                continue
+            value = ratio(over(fg, bg)[0], bg[0])
+            shown = math.floor(value * 100) / 100
+            entry["permutations"].append(
+                {"input": permutation["input"], "ratio": shown, "pass": value >= minimum}
+            )
+            if value < minimum:
+                problems.append(f"contrast: {name}: {shown} : 1 is below {minimum} : 1 ({kind})")
+        report["pairs"].append(entry)
+    return report, problems
+
+
+def px(value):
+    """A DTCG dimension in px (rem at 16 px)."""
+    return value["value"] * (REM if value["unit"] in ("rem", "em") else 1)
+
+
+def ms(value):
+    return value["value"] * (1000 if value["unit"] == "s" else 1)
+
+
+def magnitude(token):
+    kind, value = token["$type"], token["$value"]
+    if kind == "dimension":
+        return px(value)
+    if kind == "duration":
+        return ms(value)
+    if kind == "typography":
+        return px(value["fontSize"])
+    return None
+
+
+def scale_problems(resolved):
+    problems = []
+    for permutation in resolved["permutations"]:
+        tokens, where = permutation["tokens"], label(permutation["input"])
+        steps = sorted(
+            (int(i.split(".")[1]), i) for i in tokens if re.fullmatch(r"space\.\d+", i)
+        )
+        ladders = [([i for _, i in steps], 1, True)]
+        ladders += [([f"{g}.{n}" for n in names], d, False) for g, names, d in LADDERS]
+        for ids, direction, strict in ladders:
+            present = [(i, magnitude(tokens[i])) for i in ids if i in tokens]
+            for (a, va), (b, vb) in itertools.pairwise(present):
+                if va is None or vb is None:
+                    continue
+                step = (vb - va) * direction
+                if step < 0 or (strict and step == 0):
+                    word = "ascend" if direction > 0 else "descend"
+                    problems.append(f"scale: {a} → {b} [{where}]: values must {word} ({va}, {vb})")
+    return problems
+
+
+def manifest_problems(manifest):
+    """Problems of a manifest against the release manifest schema of handbook-base."""
+    schema = read_json(next(p for p in MANIFEST_SCHEMAS if p.is_file()))
+    return [
+        f"{oc_release.MANIFEST}: {'/'.join(map(str, e.absolute_path)) or '(root)'}: {e.message}"
+        for e in Draft202012Validator(schema).iter_errors(manifest)
+    ]
+
+
+FONT_FILE = re.compile(r"fonts/.+\.(woff2|woff|ttf|otf)")
+FONT_STYLES = {"normal", "italic"}  # brand-base identity: `style`
+FONT_WEIGHT = re.compile(r"([1-9]\d{0,3}) ([1-9]\d{0,3})")  # a range of a variable font
+
+
+def weight_ok(weight):
+    """A CSS font weight 1 … 1000, or a range "100 900" of a variable font."""
+    if isinstance(weight, int) and not isinstance(weight, bool):
+        return 1 <= weight <= 1000
+    match = FONT_WEIGHT.fullmatch(weight) if isinstance(weight, str) else None
+    return bool(match) and all(1 <= int(w) <= 1000 for w in match.groups())
+
+
+def font_problems(manifest):
+    """Problems of the brand manifest's `fonts`, the fields this pipeline relies on."""
+    files, fonts = manifest["files"], manifest.get("fonts")
+    shipped_files = sorted(f for f in files if FONT_FILE.fullmatch(f))
+    if fonts is None:
+        if shipped_files:
+            return [f"ships {shipped_files[0]} but {oc_release.MANIFEST} has no fonts list"]
+        return []
+    if not isinstance(fonts, list):
+        return [f"{oc_release.MANIFEST}: fonts is not a list"]
+    problems = []
+    if "RIGHTS.md" not in files and any(
+        isinstance(f, dict) and f.get("redistribute", True) is not False for f in fonts
+    ):
+        problems.append("ships fonts but has no RIGHTS.md with the terms to pass on")
+    for i, font in enumerate(fonts):
+        where = f"{oc_release.MANIFEST}: fonts[{i}]"
+        if not isinstance(font, dict) or not all(
+            isinstance(font.get(k), str) for k in ("family", "style")
+        ):
+            problems.append(f"{where}: needs family and style")
+            continue
+        if font["style"] not in FONT_STYLES:
+            problems.append(f"{where}: style {font['style']!r} is not one of {sorted(FONT_STYLES)}")
+        if not weight_ok(font.get("weight", 400)):
+            problems.append(f"{where}: weight {font.get('weight')!r} is not 1 … 1000 or a range "
+                            "such as \"100 900\"")
+        if font.get("redistribute", True) is False:
+            continue  # not shipped: the release has no file for it
+        file = font.get("file")
+        if file not in files:
+            problems.append(f"{where}: {font['family']}: the file {file!r} is not in the release")
+            continue
+        if "sha256" in font and font["sha256"] != files[file]["sha256"]:
+            problems.append(f"{where}: the sha256 of {file} differs from the files table")
+        if f"fonts/{font.get('licence')}.txt" not in files:
+            problems.append(f"{where}: no licence text fonts/{font.get('licence')}.txt in the release")
+    return problems
+
+
+def brand_release_problems(root):
+    """Problems of a vendored brand release (a brand-base release matching its manifest) and its
+    manifest, None if it has none to read."""
+    problems = oc_release.verify(root)
+    if problems:
+        return problems, None
+    manifest = read_json(root / oc_release.MANIFEST)
+    problems = manifest_problems(manifest)
+    brand = manifest.get("brand")
+    if not isinstance(brand, dict) or not all(isinstance(brand.get(k), str) for k in ("slug", "name")):
+        problems.append(f"{oc_release.MANIFEST}: no brand with slug and name (a brand-base release)")
+    return problems, manifest
+
+
+def find_brand(ds_dir, config):
+    """The vendored brand release: its folder and manifest, verified (spec/checks.md)."""
+    if "brand" not in config:
+        return None
+    root = (ds_dir / config["brand"]).resolve()
+    problems, manifest = brand_release_problems(root)
+    if not problems:
+        problems = font_problems(manifest)
+    if problems:
+        raise Failure([f"brand release {config['brand']}: {p}" for p in problems])
+    return {"dir": root, "manifest": manifest}
+
+
+def brand_fonts(brand):
+    """The shipped fonts of the brand release's manifest: family, weight, style, file, sha256 and
+    licence (json/fonts.json); None if the brand ships no font file."""
+    if brand is None:
+        return None
+    manifest = brand["manifest"]
+    faces = [
+        {
+            "family": font["family"],
+            "weight": font.get("weight", 400),
+            "style": font["style"],
+            "file": font["file"],
+            "sha256": manifest["files"][font["file"]]["sha256"],
+            "licence": font["licence"],
+        }
+        for font in manifest.get("fonts", [])
+        if font.get("redistribute", True) is not False
+    ]
+    if not faces:
+        return None
+    return {"brand": {"name": manifest["name"], "version": manifest["version"]}, "fonts": faces}
+
+
+def resolver_files(resolver):
+    """The resolver's source files per set and modifier: {"sets": {name: [paths]}, "modifiers":
+    {name: [paths]}}, read from the resolver file itself."""
+    try:
+        data = read_json(resolver)
+    except (OSError, ValueError) as error:
+        raise Failure([f"{resolver}: {error}"])
+    if not isinstance(data, dict):
+        raise Failure([f"{resolver}: not a resolver object"])
+    shape = resolver_shape_problems(data) or source_ref_problems(data, resolver)
+    if shape:
+        raise Failure([f"{resolver.name}: {p}" for p in shape])
+    refs = lambda sources: [
+        (resolver.parent / s["$ref"].split("#")[0]).resolve()
+        for s in sources
+        if isinstance(s, dict) and isinstance(s.get("$ref"), str) and not s["$ref"].startswith("#")
+    ]
+    inline = lambda sources: sum(
+        1 for s in sources
+        if not (isinstance(s, dict) and isinstance(s.get("$ref"), str) and not s["$ref"].startswith("#"))
+    )
+    modifiers = data.get("modifiers", {})
+    return {
+        "sets": {n: refs(v.get("sources", [])) for n, v in data.get("sets", {}).items()},
+        "modifiers": {
+            n: [f for c in v.get("contexts", {}).values() for f in refs(c)]
+            for n, v in modifiers.items()
+        },
+        "inline": {
+            "brand set": inline(data.get("sets", {}).get("brand", {}).get("sources", [])),
+            "brand modifier": sum(inline(c) for c in modifiers.get("brand", {}).get("contexts", {}).values()),
+        },
+        "brand default": refs(modifiers.get("brand", {}).get("contexts", {}).get(
+            modifiers.get("brand", {}).get("default"), [])),
+        "brand overrides": brand_override_problems(data, resolver),
+    }
+
+
+def resolver_shape_problems(data):
+    """The resolver's structure as the pipeline reads it; Terrazzo validates the rest."""
+    problems = []
+    sets, modifiers = data.get("sets", {}), data.get("modifiers", {})
+    if not isinstance(sets, dict) or not all(
+            isinstance(s, dict) and isinstance(s.get("sources", []), list) for s in sets.values()):
+        problems.append("sets must be an object of sets with a list of sources")
+    if not isinstance(modifiers, dict) or not all(
+            isinstance(m, dict) and isinstance(m.get("contexts"), dict)
+            and all(isinstance(c, list) for c in m["contexts"].values())
+            and isinstance(m.get("default"), str) for m in modifiers.values()):
+        problems.append("modifiers must be an object of modifiers with contexts (lists of sources) "
+                        "and a default context")
+    order = data.get("resolutionOrder")
+    if not isinstance(order, list) or not all(
+            isinstance(e, dict) and set(e) == {"$ref"} and isinstance(e["$ref"], str)
+            and re.fullmatch(r"#/(sets|modifiers)/[^/]+", e["$ref"]) for e in order):
+        problems.append("resolutionOrder must only refer to named sets and modifiers "
+                        '({"$ref": "#/sets/<name>"} or {"$ref": "#/modifiers/<name>"})')
+    return problems
+
+
+def source_ref_problems(data, resolver):
+    """A source is inline tokens or a plain relative path to a JSON file: no scheme, fragment,
+    query, percent escape, backslash or control character, and no symbolic link on the way, so
+    the pipeline reads exactly the file Terrazzo reads, offline."""
+    sources = [s for v in data.get("sets", {}).values() for s in v.get("sources", [])]
+    sources += [s for v in data.get("modifiers", {}).values() for c in v["contexts"].values() for s in c]
+    problems = []
+    for source in sources:
+        if not (isinstance(source, dict) and "$ref" in source):
+            continue
+        ref = source["$ref"]
+        if (not isinstance(ref, str) or not ref.endswith(".json") or ref.startswith("/")
+                or re.search(r"^[A-Za-z][A-Za-z0-9+.-]*:|[#?%\\]|[\x00-\x1f\x7f]", ref)):
+            problems.append(f"source {ref!r} is no plain relative path to a JSON file")
+            continue
+        joined = os.path.join(resolver.parent, ref)
+        if os.path.normpath(joined) != os.path.realpath(joined):
+            problems.append(f"source {ref!r} passes a symbolic link")
+    return problems
+
+
+def brand_override_problems(data, resolver):
+    """Brand names (color.palette, color.context, color.role) come only from brand releases: no
+    other set or modifier may declare them, so nothing overrides a verified brand."""
+    sources = [(f"set '{n}'", s) for n, v in data.get("sets", {}).items() if n != "brand"
+               for s in v.get("sources", [])]
+    sources += [(f"modifier '{n}'", s) for n, v in data.get("modifiers", {}).items() if n != "brand"
+                for c in v["contexts"].values() for s in c]
+    problems = []
+    for where, source in sources:
+        tokens = source
+        if isinstance(source, dict) and isinstance(source.get("$ref"), str) and not source["$ref"].startswith("#"):
+            try:
+                tokens = read_json(resolver.parent / source["$ref"])
+            except (OSError, ValueError) as error:
+                problems.append(f"resolver: {where} reads {source['$ref']}, which is no plain JSON "
+                                f"file: {error}")
+                continue
+        colour = tokens.get("color") if isinstance(tokens, dict) else None
+        for name in sorted(set(colour or {}) & {"palette", "context", "role"}):
+            problems.append(f"resolver: {where} declares color.{name}, which only a brand release "
+                            "may declare")
+    return problems
+
+
+def brand_set_problems(files, config, brand):
+    """The resolver's set `brand` must read the brand release named in design-system.json; with a
+    modifier `brand`, there is no such set and the modifier's default context reads it instead."""
+    problems = [f"resolver: the {where} has a source that is no file of a brand release"
+                for where, count in files["inline"].items() if count] + files["brand overrides"]
+    if "brand" in files["modifiers"]:
+        if "brand" in files["sets"]:
+            problems.append("resolver: with a modifier 'brand', every brand is a context of it; a set "
+                            "'brand' would fill missing names from the default brand")
+        elif brand and not (files["brand default"]
+                            and all(p.is_relative_to(brand["dir"]) for p in files["brand default"])):
+            problems.append(f"resolver: the default context of modifier 'brand' must read the brand "
+                            f"release {config['brand']}")
+        return problems
+    sources = files["sets"].get("brand")
+    if sources is None:
+        return problems
+    if brand is None:
+        return [f"resolver: set 'brand' but {CONFIG} names no brand release"]
+    return problems + [
+        f"resolver: set 'brand' reads {path}, which is outside the brand release {config['brand']}"
+        for path in sources
+        if not path.is_relative_to(brand["dir"])
+    ]
+
+
+def brand_modifier_problems(files, ds_dir):
+    """Every source a context of the modifier `brand` reads must lie in a vendored brand release
+    inside the design system that matches its manifest and lists the file."""
+    problems, checked = [], {}
+    for path in files["modifiers"].get("brand", []):
+        root = next((d for d in path.parents if d.is_relative_to(ds_dir) and d != ds_dir
+                     and (d / oc_release.MANIFEST).is_file()), None)
+        if root is None:
+            problems.append(f"resolver: modifier 'brand' reads {path}, which lies in no vendored "
+                            "brand release")
+            continue
+        if root not in checked:
+            checked[root] = brand_release_problems(root)[0]
+            problems += [f"resolver: modifier 'brand': brand release {root}: {p}" for p in checked[root]]
+        if not checked[root] and not path.is_file():
+            problems.append(f"resolver: modifier 'brand' reads {path}, which is missing")
+    return problems
+
+
+def fill_problems(resolved, config):
+    """Every `content.on-<x>` needs the fill `<x>.default` and a contrast pair on it."""
+    ids = {i for p in resolved["permutations"] for i in p["tokens"]}
+    pairs = {(p["foreground"], p["background"]) for p in config["contrast"]["pairs"]}
+    problems = []
+    for token_id in sorted(ids):
+        if not re.fullmatch(r"content\.on-[^.]+", token_id):
+            continue
+        fill = token_id.removeprefix("content.on-") + ".default"
+        if fill not in ids:
+            problems.append(f"{token_id}: no fill {fill} for it")
+        elif (token_id, fill) not in pairs:
+            problems.append(f"{token_id}: no contrast pair with {fill} in {CONFIG}")
+    return problems
+
+
+def analyse(ds_dir, workdir):
+    """Loads, resolves and checks a design system; raises Failure with every problem found."""
+    check_base()
+    config = load_config(ds_dir)
+    version = design_version(ds_dir)
+    brand = find_brand(ds_dir, config)
+    fonts = brand_fonts(brand)
+    resolver = (ds_dir / config["resolver"]).resolve()
+    if not resolver.is_file():
+        raise Failure([f"{CONFIG}: resolver {config['resolver']} not found"])
+    files = resolver_files(resolver)
+    problems = brand_set_problems(files, config, brand) + brand_modifier_problems(files, ds_dir)
+    if problems:
+        raise Failure(problems)
+    resolved = resolve(ds_dir, config, node_modules(ds_dir), workdir)
+    vocabulary = read_json(BASE / "vocabulary" / "v1.json")
+    problems = modifier_problems(resolved["modifiers"], resolved["sets"], vocabulary)
+    ids = sorted({i for p in resolved["permutations"] for i in p["tokens"]})
+    for token_id in ids:
+        problems += name_problems(token_id, vocabulary)
+        missing = [label(p["input"]) for p in resolved["permutations"] if token_id not in p["tokens"]]
+        if missing:
+            problems.append(f"{token_id}: missing in {'; '.join(missing)}")
+    for kind, convert in (("CSS", lambda i: i.replace(".", "-")), ("flat", camel)):
+        seen = {}
+        for token_id in ids:
+            seen.setdefault(convert(token_id), []).append(token_id)
+        problems += [f"{' and '.join(same)}: both become the {kind} name {name}"
+                     for name, same in seen.items() if len(same) > 1]
+    problems += colour_problems(resolved)
+    report, misses = contrast(resolved, config)
+    problems += misses + fill_problems(resolved, config) + scale_problems(resolved)
+    if problems:
+        raise Failure(problems)
+    return config, version, resolved, report, fonts, brand
+
+
+# --- outputs ------------------------------------------------------------------------------------
+
+
+def attribute(modifier):
+    if modifier == "colorScheme":
+        return "data-theme"
+    return "data-" + re.sub(r"(?<=[a-z0-9])([A-Z])", r"-\1", modifier).lower()
+
+
+def selector(input, system, names):
+    """Selector of an element whose modifiers not in `system` come from attributes on it or its
+    nearest ancestor that sets them, and whose modifiers in `system` come from no attribute."""
+    unset = "".join(f":not([{attribute(n)}]):not([{attribute(n)}] *)" for n in system)
+    chosen = [n for n in names if n not in system]
+    if not chosen:
+        return ":root" + "".join(f":not([{attribute(n)}])" for n in names)
+    if len(chosen) == 1:
+        return f'[{attribute(chosen[0])}="{input[chosen[0]]}"]' + unset
+    parts = [":is(" + ", ".join(f"[{attribute(n)}]" for n in chosen) + ")"]
+    for n in chosen:
+        a = attribute(n)
+        v = f'[{a}="{input[n]}"]'
+        parts.append(f":is({v}, :not([{a}]):is({v} *):not({v} [{a}]:not({v}) *))")
+    return "".join(parts) + unset
+
+
+def css_entries(resolved):
+    """The rules of tokens.css in cascade order: the default permutation on :root, then every
+    permutation per source of its contexts (attribute or system setting), fewest media first."""
+    modifiers, permutations = resolved["modifiers"], resolved["permutations"]
+    names = list(modifiers)
+    default = {n: m["default"] for n, m in modifiers.items()}
+    first = next(p for p in permutations if p["input"] == default)
+    varying = sorted(
+        i for i in first["tokens"]
+        if any(p["tokens"].get(i) != first["tokens"][i] for p in permutations)
+    )
+    scheme = lambda input: input.get("colorScheme") if input.get("colorScheme") in SCHEMES else None
+    entries = [{
+        "input": default, "include": None, "label": f"default: {label(default)}",
+        "media": [], "selectors": [":root"], "comments": True,
+        "scheme": scheme(default),
+    }]
+    groups = {}
+    for index, permutation in enumerate(permutations):
+        input = permutation["input"]
+        for size in range(len(names) + 1):
+            for system in itertools.combinations(names, size):
+                if any(input[n] != default[n] and (n, input[n]) not in MEDIA for n in system):
+                    continue
+                media = tuple(MEDIA[n, input[n]] for n in system if input[n] != default[n])
+                if size == len(names) and not media:
+                    continue  # the :root rule
+                groups.setdefault((index, media), []).append(selector(input, system, names))
+    for (index, media), selectors in sorted(groups.items(), key=lambda g: (len(g[0][1]), g[0][0])):
+        input = permutations[index]["input"]
+        entries.append({
+            "input": input, "include": varying, "label": label(input), "media": list(media),
+            "selectors": selectors, "comments": False,
+            "scheme": scheme(input),
+        })
+    return entries, varying
+
+
+def build_css(ds_dir, config, resolved, modules, workdir):
+    entries, _ = css_entries(resolved)
+    # Breakpoints are data, not CSS variables: media queries cannot read variables.
+    ids = sorted({i for p in resolved["permutations"] for i in p["tokens"]
+                  if not i.startswith("breakpoint.")})
+    for e in entries:
+        if e["include"] is not None:
+            e["include"] = [i for i in e["include"] if i in ids]
+    data = {"prefix": config.get("prefix", {}).get("css", "ds"), "ids": ids, "entries": entries}
+    imports = [
+        ("css", entry(modules, "@terrazzo/plugin-css")),
+        ("{ transformCSSValue }", entry(modules, "@terrazzo/token-tools", "./css")),
+        ("{ cssOptions }", (TOOLS / "terrazzo.mjs").as_uri()),
+    ]
+    plugin = f"css(cssOptions({json.dumps(data)}, transformCSSValue))"
+    resolver = (ds_dir / config["resolver"]).resolve()
+    out = terrazzo(modules, workdir / "css", resolver, imports, plugin)
+    return (out / "tokens.css").read_text(encoding="utf-8")
+
+
+def number(value):
+    value = round(value, 4)
+    return int(value) if value == int(value) else value
+
+
+def hex_colour(rgb, alpha=1.0):
+    """#rrggbb, or #rrggbbaa for a translucent colour."""
+    channels = [*rgb, alpha] if round(alpha * 255) < 255 else rgb
+    return "#" + "".join(f"{round(min(max(c, 0), 1) * 255):02x}" for c in channels)
+
+
+def camel(token_id):
+    words = [w for w in re.split(r"[.\-]", token_id) if w]
+    return words[0] + "".join(w[:1].upper() + w[1:] for w in words[1:])
+
+
+def flat(token, fonts):
+    """A token as a flat value for platforms without modes (spec/outputs.md)."""
+    kind, value = token["$type"], token["$value"]
+    if kind == "color":
+        return hex_colour(*rgba(value))
+    if kind == "dimension":
+        return number(px(value))
+    if kind == "duration":
+        return number(ms(value))
+    if kind == "fontFamily":
+        return value[0] if isinstance(value, list) else value
+    if kind == "typography":
+        family = value["fontFamily"][0] if isinstance(value["fontFamily"], list) else value["fontFamily"]
+        size = px(value["fontSize"])
+        weight = value.get("fontWeight", 400)
+        face = next((f for f in (fonts or {}).get("fonts", []) if (f["family"], f["weight"], f["style"])
+                     == (family, weight, value.get("fontStyle", "normal"))), None)
+        line = value.get("lineHeight", 1)
+        result = {
+            "fontFamily": Path(face["file"]).stem if face else family,
+            "fontSize": number(size),
+            "fontWeight": weight,
+            "lineHeight": number(px(line) if isinstance(line, dict) else line * size),
+        }
+        if "letterSpacing" in value:
+            result["letterSpacing"] = number(px(value["letterSpacing"]))
+        return result
+    if kind == "shadow":
+        layers = [
+            {
+                "color": hex_colour(*rgba(layer["color"])),
+                **{k: number(px(layer[k])) for k in ("offsetX", "offsetY", "blur", "spread")},
+                **({"inset": True} if layer.get("inset") else {}),
+            }
+            for layer in (value if isinstance(value, list) else [value])
+        ]
+        return layers if isinstance(value, list) else layers[0]
+    if kind == "border":
+        return {"color": hex_colour(*rgba(value["color"])), "width": number(px(value["width"])),
+                "style": value["style"]}
+    if kind == "gradient":
+        return [{"color": hex_colour(*rgba(stop["color"])), "position": number(stop["position"])}
+                for stop in value]
+    if kind == "transition":
+        return {"duration": number(ms(value["duration"])), "delay": number(ms(value["delay"])),
+                "timingFunction": value["timingFunction"]}
+    return value  # number, fontWeight, cubicBezier (an array), string and the rest
+
+
+def build_ts(resolved, fonts):
+    modifiers = {n: {"contexts": m["contexts"], "default": m["default"]}
+                 for n, m in resolved["modifiers"].items()}
+    permutations = [
+        {"input": p["input"], "tokens": {camel(i): flat(t, fonts)
+                                         for i, t in p["tokens"].items()}}
+        for p in resolved["permutations"]
+    ]
+    return "\n".join([
+        "// Generated by tools/ds.py of openconventions/design-system-base. Do not edit.",
+        "// Flat values per permutation: numbers without units (px, ms), hex colours (#rrggbbaa",
+        "// when translucent), absolute line heights.",
+        "",
+        f"export const modifiers = {json.dumps(modifiers, indent=2)} as const;",
+        "",
+        "export type Input = {",
+        '  -readonly [M in keyof typeof modifiers]?: (typeof modifiers)[M]["contexts"][number];',
+        "};",
+        "",
+        f"export const permutations = {json.dumps(permutations, indent=2, ensure_ascii=False)} as const;",
+        "",
+        'export type Tokens = (typeof permutations)[number]["tokens"];',
+        "",
+        "/** The tokens of one permutation; modifiers left out take their default context. */",
+        "export function tokens(input: Input = {}): Tokens {",
+        "  const wanted: Record<string, string> = Object.fromEntries(",
+        "    Object.entries(modifiers).map(([name, m]) => [name, input[name as keyof Input] ?? m.default]),",
+        "  );",
+        "  const found = permutations.find((p) =>",
+        "    Object.entries(p.input).every(([name, context]) => wanted[name] === context),",
+        "  );",
+        "  if (!found) throw new Error(`No permutation for ${JSON.stringify(input)}`);",
+        "  return found.tokens;",
+        "}",
+        "",
+    ])
+
+
+GENERIC_FAMILIES = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui",
+                    "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "math"}
+FONT_FORMATS = {".woff2": "woff2", ".woff": "woff", ".ttf": "truetype", ".otf": "opentype"}
+
+
+def css_string(text):
+    """A quoted CSS string, safe inside a <style> element and an HTML attribute: quotes,
+    backslashes, control characters and <, >, & are written as CSS escapes."""
+    return '"' + "".join(
+        f"\\{ord(c):x} " if c in '"\\<>&\'' or ord(c) < 0x20 or ord(c) == 0x7F else c
+        for c in text
+    ) + '"'
+
+
+def font_faces(fonts, prefix):
+    """@font-face rules for the shipped fonts, their files at prefix + file inside the release.
+    Style and weight are checked in font_problems; family and file are escaped."""
+    return [
+        f'@font-face{{font-family:{css_string(f["family"])};font-style:{f["style"]};'
+        f'font-weight:{f["weight"]};font-display:swap;src:url({css_string(prefix + f["file"])}) '
+        f'format("{FONT_FORMATS.get(Path(f["file"]).suffix, "woff2")}")}}'
+        for f in (fonts or {}).get("fonts", [])
+    ]
+
+
+def build_catalog(config, version, resolved, report, fonts):
+    """A static page: colour roles per permutation, the contrast matrix and the type specimen in
+    the brand fonts the release ships."""
+    e = html.escape
+    title = config.get("title", config["name"])
+    perms = resolved["permutations"]
+    default = {n: m["default"] for n, m in resolved["modifiers"].items()}
+    out = [
+        "<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        f"<title>{e(title)} {e(version)}</title>",
+        "<style>",
+        *font_faces(fonts, "../"),
+        "body{margin:0;padding:24px;font:15px/1.5 system-ui,sans-serif;color:#1a1a1a;background:#fff}",
+        "h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 8px}",
+        "section{border:1px solid #8884;border-radius:8px;padding:16px;margin:16px 0}",
+        ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}",
+        ".swatch{display:flex;gap:8px;align-items:center;font-size:13px}",
+        ".chip{flex:none;width:40px;height:40px;border-radius:6px;box-shadow:inset 0 0 0 1px #8888}",
+        "table{border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;text-align:left;"
+        "border-bottom:1px solid #ddd;vertical-align:top}",
+        ".sample{display:inline-block;padding:2px 8px;border-radius:4px;margin-right:6px;font-weight:600}",
+        ".fail{color:#b00020;font-weight:700}code{font-size:12px}",
+        "</style>", "</head>", "<body>",
+        f"<h1>{e(title)}</h1>",
+        f"<p>Version {e(version)} · contrast level {e(report['level'])} · "
+        f"{len(perms)} permutation(s). Generated by tools/ds.py.</p>",
+        "<h2>Colour roles</h2>",
+    ]
+    for p in perms:
+        tokens = p["tokens"]
+        surface = flat(tokens["surface.default"], None) if "surface.default" in tokens else "#fff"
+        text = flat(tokens["content.default"], None) if "content.default" in tokens else "#000"
+        out.append(f'<section style="background:{surface};color:{text}">')
+        out.append(f"<h3>{e(label(p['input']))}</h3>")
+        out.append('<div class="grid">')
+        for token_id, token in tokens.items():
+            if token["$type"] != "color":
+                continue
+            rgb, alpha = rgba(token["$value"])
+            shown = "rgba(" + ",".join(str(round(c * 255)) for c in rgb) + f",{number(alpha)})"
+            note = f" · {round(alpha * 100)} %" if alpha < 1 else ""
+            out.append(
+                f'<div class="swatch"><span class="chip" style="background:{shown}"></span>'
+                f"<span><code>{e(token_id)}</code><br>{hex_colour(rgb)}{note}</span></div>"
+            )
+        out += ["</div>", "</section>"]
+    out += ["<h2>Contrast</h2>", "<table>", "<tr><th>Pair</th><th>Kind</th>"]
+    out[-1] += "".join(f"<th>{e(label(p['input']))}</th>" for p in perms) + "</tr>"
+    for pair in report["pairs"]:
+        cells = []
+        for p, result in zip(perms, pair["permutations"]):
+            fg = flat(p["tokens"][pair["foreground"]], None)
+            bg = flat(p["tokens"][pair["background"]], None)
+            mark = "" if result["pass"] else ' class="fail"'
+            cells.append(
+                f'<td><span class="sample" style="color:{fg};background:{bg}">Aa</span>'
+                f"<span{mark}>{result['ratio']}</span></td>"
+            )
+        out.append(
+            f"<tr><td><code>{e(pair['foreground'])}</code> on <code>{e(pair['background'])}</code>"
+            f"</td><td>{e(pair['kind'])} ≥ {pair['minimum']}</td>{''.join(cells)}</tr>"
+        )
+    out += ["</table>", "<h2>Type</h2>", f"<p>Default permutation: {e(label(default))}.</p>", "<table>"]
+    tokens = next(p["tokens"] for p in perms if p["input"] == default)
+    styles = [(i, t) for i, t in tokens.items() if t["$type"] == "typography"]
+    for token_id, token in sorted(styles, key=lambda s: -magnitude(s[1])):
+        t = flat(token, None)
+        families = token["$value"]["fontFamily"]
+        families = families if isinstance(families, list) else [families]
+        family = ", ".join(f if f in GENERIC_FAMILIES else css_string(f) for f in families)
+        weight = t["fontWeight"] if weight_ok(t["fontWeight"]) else 400
+        style = (f"font-family:{family};font-size:{t['fontSize']}px;"
+                 f"font-weight:{weight};line-height:{t['lineHeight']}px")
+        out.append(
+            f"<tr><td><code>{e(token_id)}</code><br>{t['fontSize']}/{t['lineHeight']} · "
+            f'{e(str(t["fontWeight"]))}</td><td style="{e(style)}">The quick brown fox jumps over '
+            "the lazy dog</td></tr>"
+        )
+    out += ["</table>", "</body>", "</html>", ""]
+    return "\n".join(out)
+
+
+def design_version(ds_dir):
+    """The release version: the SemVer in the VERSION file next to design-system.json."""
+    path = ds_dir / "VERSION"
+    if not path.is_file():
+        raise Failure([f"{ds_dir}: no VERSION file next to {CONFIG}"])
+    version = path.read_text(encoding="utf-8").strip()
+    if not SEMVER.fullmatch(version):
+        raise Failure([f"{path}: {version!r} is not a semantic version (MAJOR.MINOR.PATCH)"])
+    return version
+
+
+def base_version():
+    manifest = BASE / oc_release.MANIFEST
+    if manifest.is_file():
+        return read_json(manifest)["version"]
+    return (BASE / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def build_dist(ds_dir, dist, workdir):
+    config, version, resolved, report, fonts, brand = analyse(ds_dir, workdir)
+    outputs = set(config["outputs"])
+    tokens = {
+        "name": config["name"], "version": version,
+        "modifiers": resolved["modifiers"], "permutations": resolved["permutations"],
+    }
+    write(dist / "json" / "tokens.json", dumps(tokens))
+    write(dist / "json" / "contrast.json", dumps(report))
+    if fonts:  # the shipped font files and licence texts, at their paths in the brand release
+        write(dist / "json" / "fonts.json", dumps(fonts))
+        write(dist / "css" / "fonts.css", "\n".join(font_faces(fonts, "../")) + "\n")
+        files = {f["file"] for f in fonts["fonts"]} | {f"fonts/{f['licence']}.txt" for f in fonts["fonts"]}
+        for file in sorted(files):
+            (dist / file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(brand["dir"] / file, dist / file)
+        # The brand's redistribution terms travel with its files.
+        write(dist / "brand" / "RIGHTS.md", (brand["dir"] / "RIGHTS.md").read_text(encoding="utf-8"))
+    if "css" in outputs:
+        css = build_css(ds_dir, config, resolved, node_modules(ds_dir), workdir)
+        write(dist / "css" / "tokens.css", css)
+    if "ts" in outputs:
+        write(dist / "ts" / "tokens.ts", build_ts(resolved, fonts))
+    if "catalog" in outputs:
+        write(dist / "catalog" / "index.html", build_catalog(config, version, resolved, report, fonts))
+    standard = {"name": STANDARD, "version": base_version()}
+    manifest = oc_release.write_manifest(dist, config["name"], version, standard=standard)
+    problems = manifest_problems(manifest)
+    if problems:
+        raise Failure(problems)
+    oc_release.write_sha256sums(dist)
+
+
+def out_problem(ds_dir, config, out):
+    """Why build may not write to out: a foreign folder (oc_release.replace_problem), or a folder
+    that is, contains or lies inside the design system's sources, the brand release or the base."""
+    problem = oc_release.replace_problem(out, config["name"])
+    if problem:
+        return problem
+    resolver = (ds_dir / config["resolver"]).resolve()
+    files = [ds_dir / CONFIG, ds_dir / "VERSION", resolver]
+    if resolver.is_file():
+        found = resolver_files(resolver)
+        files += [f for key in ("sets", "modifiers") for paths in found[key].values() for f in paths]
+    folders = {f.parent for f in files} - {ds_dir} | {BASE}
+    if "brand" in config:
+        folders.add((ds_dir / config["brand"]).resolve())
+    for file in files:
+        if out == file or file.is_relative_to(out):
+            return f"{out} is or contains the source {file}; refusing to build there"
+    for folder in sorted(folders):
+        if out == folder or folder.is_relative_to(out) or out.is_relative_to(folder):
+            return f"{out} is, contains or lies inside {folder}; refusing to build there"
+    return None
+
+
+def differences(expected, actual):
+    files = lambda root: {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+    want, have = files(expected), files(actual) if actual.is_dir() else set()
+    problems = [f"{actual}/{f}: missing" for f in sorted(want - have)]
+    problems += [f"{actual}/{f}: not produced by the build" for f in sorted(have - want)]
+    problems += [
+        f"{actual}/{f}: differs from a fresh build"
+        for f in sorted(want & have) if (expected / f).read_bytes() != (actual / f).read_bytes()
+    ]
+    return problems
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("install").add_argument("ds_dir", type=Path)
+    commands.add_parser("check").add_argument("ds_dir", type=Path)
+    build = commands.add_parser("build")
+    build.add_argument("ds_dir", type=Path)
+    build.add_argument("--out", type=Path, required=True)
+    build.add_argument("--check", action="store_true", help="compare a fresh build with --out")
+    args = parser.parse_args(argv)
+    ds_dir = args.ds_dir.resolve()
+    try:
+        if args.command == "install":
+            print(f"install: {install(ds_dir)}: Terrazzo {pinned()['@terrazzo/cli']}")
+            return 0
+        with tempfile.TemporaryDirectory(prefix="ds-") as tmp:
+            workdir = Path(tmp)
+            if args.command == "check":
+                config, _, resolved, report, _, _ = analyse(ds_dir, workdir)
+                print(f"check: {config['name']}: {len(resolved['permutations'])} permutation(s), "
+                      f"{len(report['pairs'])} contrast pair(s): ok")
+                return 0
+            out = args.out.resolve()  # relative to the caller's folder; ds.py never changes it
+            if not args.check:
+                problem = out_problem(ds_dir, load_config(ds_dir), out)
+                if problem:
+                    raise Failure([problem])
+            fresh = workdir / "dist"
+            build_dist(ds_dir, fresh, workdir)
+            if args.check:
+                problems = differences(fresh, out)
+                if problems:
+                    raise Failure(problems + ["build --check: run the build again"])
+                print(f"build --check: {out}: up to date")
+                return 0
+            try:
+                if out.exists():
+                    shutil.rmtree(out)  # out_problem allowed only an empty folder or a release
+                shutil.copytree(fresh, out)
+            except OSError as error:
+                raise Failure([f"build: cannot replace {out}: {error}"])
+            print(f"build: {out}: {len(read_json(out / oc_release.MANIFEST)['files'])} file(s)")
+            return 0
+    except Failure as failure:
+        for problem in failure.problems:
+            print(problem, file=sys.stderr)
+        print(f"{args.command}: {len(failure.problems)} problem(s)", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    sys.exit(main())

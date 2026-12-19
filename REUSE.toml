@@ -13,6 +13,10 @@ path = [
   "scripts/**",
   "src/**",
   "tests/**",
+  "tools/**",
+  "dist/**",
+  "package.json",
+  "package-lock.json",
   "flake.nix",
   "flake.lock",
   "VERSION",
@@ -28,3 +32,9 @@ path = [
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Open Conventions contributors"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["dist/vocabulary/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Open Conventions contributors"
+SPDX-License-Identifier = "CC-BY-4.0"

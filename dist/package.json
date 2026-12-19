@@ -1,0 +1,11 @@
+{
+  "name": "@openconventions/design-system-base",
+  "private": true,
+  "description": "Pinned token converter of the design-system pipeline (tools/ds.py).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "devDependencies": {
+    "@terrazzo/cli": "2.11.0",
+    "@terrazzo/plugin-css": "2.11.0"
+  }
+}

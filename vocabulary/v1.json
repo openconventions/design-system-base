@@ -58,7 +58,9 @@
       "subtle",
       "strong",
       "input",
-      "focus"
+      "focus",
+      "width",
+      "width-strong"
     ],
     "data": [
       "categorical.*",
@@ -89,7 +91,14 @@
     "font": [
       "body",
       "display",
-      "mono"
+      "mono",
+      "size.*",
+      "line-height.*",
+      "weight.light",
+      "weight.regular",
+      "weight.medium",
+      "weight.semibold",
+      "weight.bold"
     ],
     "text": [
       "body",
@@ -140,6 +149,17 @@
       "content-max",
       "form-max",
       "measure"
+    ],
+    "opacity": [
+      "disabled",
+      "subtle",
+      "scrim"
+    ],
+    "breakpoint": [
+      "compact",
+      "medium",
+      "expanded",
+      "wide"
     ]
   },
   "modifiers": {
@@ -166,12 +186,6 @@
       "*"
     ]
   },
-  "breakpoints": [
-    "compact",
-    "medium",
-    "expanded",
-    "wide"
-  ],
   "accentOverride": [
     "action.default",
     "action.hover",

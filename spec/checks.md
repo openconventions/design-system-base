@@ -4,13 +4,31 @@
 
 A design system's check gate MUST verify:
 
+- that `design-system.json` validates against its schema, `VERSION` next to it holds a semantic
+  version, and the vendored brand release matches its manifest and carries the fields the
+  pipeline reads (`brand`, and `fonts` when it ships font files, each with a `style` of `normal`
+  or `italic` and a CSS weight, and `RIGHTS.md`); a resolver set `brand` reads that release, and
+  every context of a `brand` modifier reads only vendored brand releases that match their
+  manifests;
 - that the sources are valid DTCG 2025.10 and every reference resolves;
-- that every semantic token name belongs to the [vocabulary](vocabulary.md) or starts with `x-`,
-  and that no excluded name (`accent`, `primary`, `secondary`, `error`, `critical`) is used;
-- every declared contrast pair in **every** permutation, composited over its surface where a
-  colour has alpha, with the WCAG 2.2 ratios of the configured level: AA (default) text 4.5 : 1,
-  large text and non-text 3 : 1; AAA text 7 : 1, large text 4.5 : 1, non-text 3 : 1;
-- that scales are consistent: spacing ascending, the type ladder monotonic;
+- that every semantic token name belongs to the [vocabulary](vocabulary.md) or starts with `x-`
+  (a category, or a role inside a known category), and that no excluded name (`accent`, `primary`,
+  `secondary`, `error`, `critical`, also as `on-<name>`) is used;
+- that every semantic token exists in every permutation, and every modifier and context follows
+  [modes](modes.md);
+- that every colour of every permutation, including those inside borders, shadows and gradients,
+  has an sRGB value: an `srgb` colour or the `hex` fallback of another colour space;
+- that every `content.on-<x>` has the fill `<x>.default` and a declared contrast pair on it;
+- every declared contrast pair in **every** permutation, with the WCAG 2.2 ratios of the
+  configured level: AA (default) text 4.5 : 1, large text and non-text 3 : 1; AAA text 7 : 1,
+  large text 4.5 : 1, non-text 3 : 1. A translucent foreground is composited over the background,
+  a translucent background first over the pair's `over` token (default `surface.default`), which
+  must be opaque. Ratios are computed in sRGB; a colour in another space needs its sRGB `hex`
+  fallback. A ratio is never rounded up;
+- that scales are consistent: `space.<n>` strictly ascending with `n`; durations `instant`,
+  `fast`, `base`, `slow` and sizes `control-small` … `control-large`, `icon-small` …
+  `icon-large` not decreasing; the type ladder `display`, `title-1` … `title-3`, `body`,
+  `body-small` not increasing in font size;
 - that a rebuild of the same tag produces byte-identical outputs.
 
 Products SHOULD use a lint for raw colour and length values outside the design system and, while

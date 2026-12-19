@@ -20,6 +20,8 @@
             pkgs.git
             pkgs.gh
             (pkgs.python3.withPackages (ps: [ ps.jsonschema ]))
+            # Token conversion (Terrazzo, pinned in package-lock.json)
+            pkgs.nodejs
             # The check gate (scripts/check)
             pkgs.reuse
             pkgs.editorconfig-checker

@@ -1,0 +1,295 @@
+{
+  "space": {
+    "$type": "dimension",
+    "0": {
+      "$value": {
+        "value": 0,
+        "unit": "px"
+      },
+      "$description": "No space"
+    },
+    "1": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Space step 1"
+    },
+    "2": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Space step 2"
+    },
+    "3": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$description": "Space step 3"
+    },
+    "4": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "Space step 4"
+    },
+    "6": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "$description": "Space step 6"
+    },
+    "8": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "$description": "Space step 8"
+    },
+    "section": {
+      "$value": {
+        "value": 64,
+        "unit": "px"
+      },
+      "$description": "Space between page sections"
+    },
+    "gutter": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "Space between grid columns"
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "control": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      },
+      "$description": "Radius of controls"
+    },
+    "panel": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$description": "Radius of panels"
+    },
+    "full": {
+      "$value": {
+        "value": 9999,
+        "unit": "px"
+      },
+      "$description": "Fully rounded"
+    }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "body": {
+      "$value": "{typeface.sans}",
+      "$description": "Body text"
+    },
+    "mono": {
+      "$value": "{typeface.mono}",
+      "$description": "Code"
+    }
+  },
+  "text": {
+    "display": {
+      "$type": "typography",
+      "$description": "Display text",
+      "$value": {
+        "fontFamily": "{font.body}",
+        "fontSize": {
+          "value": 40,
+          "unit": "px"
+        },
+        "fontWeight": 700,
+        "lineHeight": 1.2,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    },
+    "title-1": {
+      "$type": "typography",
+      "$description": "First-level title",
+      "$value": {
+        "fontFamily": "{font.body}",
+        "fontSize": {
+          "value": 32,
+          "unit": "px"
+        },
+        "fontWeight": 700,
+        "lineHeight": 1.25,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    },
+    "body": {
+      "$type": "typography",
+      "$description": "Body text",
+      "$value": {
+        "fontFamily": "{font.body}",
+        "fontSize": {
+          "value": 16,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.5,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    },
+    "body-small": {
+      "$type": "typography",
+      "$description": "Small body text",
+      "$value": {
+        "fontFamily": "{font.body}",
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.43,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    },
+    "label": {
+      "$type": "typography",
+      "$description": "Labels of controls",
+      "$value": {
+        "fontFamily": "{font.body}",
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "fontWeight": 700,
+        "lineHeight": 1.43,
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    }
+  },
+  "duration": {
+    "$type": "duration",
+    "fast": {
+      "$value": {
+        "value": 120,
+        "unit": "ms"
+      },
+      "$description": "Small changes"
+    },
+    "base": {
+      "$value": {
+        "value": 0.2,
+        "unit": "s"
+      },
+      "$description": "Default transitions"
+    }
+  },
+  "easing": {
+    "$type": "cubicBezier",
+    "standard": {
+      "$value": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "$description": "Default easing"
+    }
+  },
+  "focus": {
+    "$type": "dimension",
+    "width": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Width of the focus ring"
+    },
+    "offset": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Offset of the focus ring"
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "target-min": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "$description": "Minimum target size"
+    },
+    "control-medium": {
+      "$value": {
+        "value": 40,
+        "unit": "px"
+      },
+      "$description": "Height of medium controls"
+    }
+  },
+  "layout": {
+    "$type": "dimension",
+    "content-max": {
+      "$value": {
+        "value": 72,
+        "unit": "rem"
+      },
+      "$description": "Maximum content width"
+    }
+  },
+  "layer": {
+    "$type": "number",
+    "modal": {
+      "$value": 400,
+      "$description": "Dialogs"
+    }
+  },
+  "shadow": {
+    "raised": {
+      "$type": "shadow",
+      "$description": "Raised surfaces",
+      "$value": {
+        "color": "{shadow.color}",
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 1,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 3,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    }
+  }
+}

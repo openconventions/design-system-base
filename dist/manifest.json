@@ -1,0 +1,41 @@
+{
+  "name": "openconventions/design-system-base",
+  "version": "0.1.0",
+  "executable": [
+    "tools/ds.py"
+  ],
+  "files": {
+    "package-lock.json": {
+      "sha256": "2d14ca0b1a91d57b1638be3aa7aecaf6362f7dfa9d17d8d58748f9002a2797e2",
+      "bytes": 56124
+    },
+    "package.json": {
+      "sha256": "6b6417b506ca32c05c252217413434b63e9128e5567eafafdd09ce40b158a0f6",
+      "bytes": 302
+    },
+    "schemas/handbook-base/v1/manifest.schema.json": {
+      "sha256": "8ec65137a77c732b191d8454f87281589aa05f4976d72c5dc55203d9c97ad673",
+      "bytes": 2217
+    },
+    "schemas/v1/config.schema.json": {
+      "sha256": "4e02f50757c9b324076b35323131542a28f687be478092dae7fe81f9144177e2",
+      "bytes": 3762
+    },
+    "tools/ds.py": {
+      "sha256": "ea5a933828b5dabf750f9745ee8bd660782c5419456996658dabb9a255ad301c",
+      "bytes": 56308
+    },
+    "tools/oc_release.py": {
+      "sha256": "db2c9a30f58195a5c7c21a1d6b92aeb6c8c0babac2ca61ce58233720a2ad4304",
+      "bytes": 7152
+    },
+    "tools/terrazzo.mjs": {
+      "sha256": "0fb8625dd6f9418640d83745fca7d77f2eb21654aad168b17da9240a51f00e27",
+      "bytes": 4254
+    },
+    "vocabulary/v1.json": {
+      "sha256": "decd88eec65f450383b46695138fc8c4e22f69b707cf3c3f5609b54aff9980c3",
+      "bytes": 2997
+    }
+  }
+}

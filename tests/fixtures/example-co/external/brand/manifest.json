@@ -1,0 +1,95 @@
+{
+  "name": "example-co/brand",
+  "version": "1.0.0",
+  "standard": {
+    "name": "openconventions/brand-base",
+    "version": "0.1.0"
+  },
+  "executable": [],
+  "files": {
+    "RIGHTS.md": {
+      "sha256": "66a20014449a2803d20e3450683cd44017fb24d656ae7a7ba255f62a901b514d",
+      "bytes": 313
+    },
+    "fonts/LicenseRef-Example-Font.txt": {
+      "sha256": "d1550a4ef10780ce1dd87f5a8ee8eb3eabb591f720204090fb4075dae740cf8e",
+      "bytes": 154
+    },
+    "fonts/fonts.css": {
+      "sha256": "a61532d5519780da1426b271cdd26bb61f63571d5f63f22f40abe87430989c04",
+      "bytes": 346
+    },
+    "fonts/woff2/example-sans-bold.woff2": {
+      "sha256": "79eebcb01c67afe83060340dd4b60ed94cab86ad0876b09cc7db768a57a367c7",
+      "bytes": 69
+    },
+    "fonts/woff2/example-sans-regular.woff2": {
+      "sha256": "79eebcb01c67afe83060340dd4b60ed94cab86ad0876b09cc7db768a57a367c7",
+      "bytes": 69
+    },
+    "logo/png/example-logo-horizontal-color-on-light-160.png": {
+      "sha256": "8982bf8776fd3fe024fa8c15f0030310cb68b380b198c6fb121c1a9ac89498bb",
+      "bytes": 146,
+      "width": 160,
+      "height": 40
+    },
+    "logo/svg/example-logo-horizontal-color-on-light.svg": {
+      "sha256": "af3444ae12b88976e01c3d61e4a9869e9b87541a8b3696e27f344e2625c24025",
+      "bytes": 245
+    },
+    "tokens/tokens.json": {
+      "sha256": "a30bf856bc6ad696cf97ec4c2c36befc5b10d264b0530cf1fb7090e66029ab74",
+      "bytes": 3023
+    }
+  },
+  "brand": {
+    "slug": "example",
+    "name": "Example Co",
+    "cssPrefix": "ex"
+  },
+  "usage": {
+    "onLight": "logo/svg/example-logo-horizontal-color-on-light.svg"
+  },
+  "assets": {
+    "logo-horizontal-color-on-light": {
+      "svg": "logo/svg/example-logo-horizontal-color-on-light.svg",
+      "png": {
+        "160": "logo/png/example-logo-horizontal-color-on-light-160.png"
+      },
+      "aspect": 4,
+      "minWidth": 96,
+      "surface": "light"
+    }
+  },
+  "fonts": [
+    {
+      "family": "Example Sans",
+      "style": "normal",
+      "weight": 400,
+      "file": "fonts/woff2/example-sans-regular.woff2",
+      "source": "https://example.com/fonts/example-sans",
+      "sha256": "79eebcb01c67afe83060340dd4b60ed94cab86ad0876b09cc7db768a57a367c7",
+      "licence": "LicenseRef-Example-Font",
+      "fallback": "system-ui, sans-serif"
+    },
+    {
+      "family": "Example Sans",
+      "style": "normal",
+      "weight": 700,
+      "file": "fonts/woff2/example-sans-bold.woff2",
+      "source": "https://example.com/fonts/example-sans",
+      "sha256": "79eebcb01c67afe83060340dd4b60ed94cab86ad0876b09cc7db768a57a367c7",
+      "licence": "LicenseRef-Example-Font",
+      "fallback": "system-ui, sans-serif"
+    },
+    {
+      "family": "Example Serif",
+      "style": "normal",
+      "weight": 400,
+      "source": "https://example.com/fonts/example-serif",
+      "licence": "LicenseRef-Example-Proprietary",
+      "fallback": "Georgia, serif",
+      "redistribute": false
+    }
+  ]
+}

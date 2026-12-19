@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 # Checks of this repository beyond the shared gate: the specification's examples against their
-# schemas (offline), every TOML and JSON file parses, Nix formatting.
+# schemas (offline), every TOML and JSON file parses, Nix formatting, the tests of the pipeline
+# and the freshness of dist/. Needs network only once, to install the pinned Terrazzo packages.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# The vendored part of handbook-base is unchanged since it was copied.
+(cd external/handbook-base && sha256sum --check --quiet SHA256SUMS)
+
 python3 scripts/validate_examples.py
 nixfmt --check flake.nix
+
+if [ ! -f node_modules/@terrazzo/cli/package.json ]; then
+  npm ci --ignore-scripts --no-audit --no-fund
+fi
+python3 -m unittest discover -s tests -q
+scripts/build --check

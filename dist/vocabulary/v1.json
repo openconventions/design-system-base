@@ -1,0 +1,197 @@
+{
+  "version": "0.1.0",
+  "description": "Role and scale names of the design-system vocabulary (spec/vocabulary.md). Names only, never values.",
+  "ownPrefix": "x-",
+  "excluded": [
+    "accent",
+    "primary",
+    "secondary",
+    "error",
+    "critical"
+  ],
+  "intents": [
+    "neutral",
+    "brand",
+    "action",
+    "info",
+    "success",
+    "warning",
+    "danger",
+    "link"
+  ],
+  "variants": [
+    "text"
+  ],
+  "emphasis": [
+    "subtle",
+    "default",
+    "strong"
+  ],
+  "states": [
+    "rest",
+    "hover",
+    "pressed",
+    "selected",
+    "disabled",
+    "focus"
+  ],
+  "groups": {
+    "surface": [
+      "canvas",
+      "default",
+      "raised",
+      "overlay",
+      "sunken",
+      "inverse",
+      "scrim"
+    ],
+    "content": [
+      "default",
+      "muted",
+      "subtle",
+      "disabled",
+      "inverse",
+      "on-*"
+    ],
+    "border": [
+      "default",
+      "subtle",
+      "strong",
+      "input",
+      "focus",
+      "width",
+      "width-strong"
+    ],
+    "data": [
+      "categorical.*",
+      "sequential.*",
+      "diverging.*"
+    ],
+    "decorative": [
+      "*"
+    ],
+    "space": [
+      "*",
+      "section",
+      "gutter"
+    ],
+    "radius": [
+      "control",
+      "item",
+      "panel",
+      "overlay",
+      "full"
+    ],
+    "shadow": [
+      "raised",
+      "overlay",
+      "dialog",
+      "color"
+    ],
+    "font": [
+      "body",
+      "display",
+      "mono",
+      "size.*",
+      "line-height.*",
+      "weight.light",
+      "weight.regular",
+      "weight.medium",
+      "weight.semibold",
+      "weight.bold"
+    ],
+    "text": [
+      "body",
+      "body-small",
+      "meta",
+      "label",
+      "button",
+      "title-1",
+      "title-2",
+      "title-3",
+      "display"
+    ],
+    "duration": [
+      "instant",
+      "fast",
+      "base",
+      "slow"
+    ],
+    "easing": [
+      "standard",
+      "out",
+      "emphasized"
+    ],
+    "layer": [
+      "sticky",
+      "chrome",
+      "scrim",
+      "modal",
+      "popover",
+      "toast"
+    ],
+    "size": [
+      "control-small",
+      "control-medium",
+      "control-large",
+      "row",
+      "target-min",
+      "icon-small",
+      "icon-medium",
+      "icon-large",
+      "icon-stroke"
+    ],
+    "focus": [
+      "width",
+      "offset"
+    ],
+    "layout": [
+      "content-max",
+      "form-max",
+      "measure"
+    ],
+    "opacity": [
+      "disabled",
+      "subtle",
+      "scrim"
+    ],
+    "breakpoint": [
+      "compact",
+      "medium",
+      "expanded",
+      "wide"
+    ]
+  },
+  "modifiers": {
+    "colorScheme": [
+      "light",
+      "dark"
+    ],
+    "contrast": [
+      "standard",
+      "high"
+    ],
+    "motion": [
+      "full",
+      "reduced"
+    ],
+    "density": [
+      "comfortable",
+      "compact"
+    ],
+    "brand": [
+      "*"
+    ],
+    "platform": [
+      "*"
+    ]
+  },
+  "accentOverride": [
+    "action.default",
+    "action.hover",
+    "action.subtle",
+    "action.text",
+    "content.on-action",
+    "border.focus"
+  ]
+}

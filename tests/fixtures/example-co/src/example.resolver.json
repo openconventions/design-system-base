@@ -1,0 +1,75 @@
+{
+  "name": "Example Co design system",
+  "version": "2025.10",
+  "description": "Modes of the Example Co design system.",
+  "sets": {
+    "brand": {
+      "sources": [
+        {
+          "$ref": "../external/brand/tokens/tokens.json"
+        }
+      ]
+    },
+    "primitive": {
+      "sources": [
+        {
+          "$ref": "primitive.json"
+        }
+      ]
+    },
+    "semantic": {
+      "sources": [
+        {
+          "$ref": "semantic.json"
+        }
+      ]
+    }
+  },
+  "modifiers": {
+    "colorScheme": {
+      "description": "Colour scheme",
+      "contexts": {
+        "light": [
+          {
+            "$ref": "modes/light.json"
+          }
+        ],
+        "dark": [
+          {
+            "$ref": "modes/dark.json"
+          }
+        ]
+      },
+      "default": "light"
+    },
+    "contrast": {
+      "description": "Contrast",
+      "contexts": {
+        "standard": [],
+        "high": [
+          {
+            "$ref": "modes/high.json"
+          }
+        ]
+      },
+      "default": "standard"
+    }
+  },
+  "resolutionOrder": [
+    {
+      "$ref": "#/sets/brand"
+    },
+    {
+      "$ref": "#/sets/primitive"
+    },
+    {
+      "$ref": "#/sets/semantic"
+    },
+    {
+      "$ref": "#/modifiers/colorScheme"
+    },
+    {
+      "$ref": "#/modifiers/contrast"
+    }
+  ]
+}

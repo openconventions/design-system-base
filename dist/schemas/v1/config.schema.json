@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openconventions.github.io/design-system-base/schemas/v1/config.schema.json",
+  "title": "Design-system configuration",
+  "description": "design-system.json at the root of a design-system repository or in design/ of a product (embedded profile).",
+  "type": "object",
+  "required": [
+    "name",
+    "resolver",
+    "contrast",
+    "outputs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$",
+      "description": "Release name <owner>/<repository>, as in the release manifest, e.g. example-co/design-system."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name, e.g. Example Co design system; defaults to name."
+    },
+    "profile": {
+      "enum": [
+        "separate",
+        "embedded"
+      ],
+      "default": "separate"
+    },
+    "prefix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "css": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*$",
+          "default": "ds"
+        }
+      }
+    },
+    "brand": {
+      "type": "string",
+      "description": "Path to the vendored brand release, relative to design-system.json, e.g. external/brand/."
+    },
+    "resolver": {
+      "type": "string",
+      "pattern": "\\.resolver\\.json$",
+      "description": "Path of the DTCG resolver file, relative to design-system.json."
+    },
+    "contrast": {
+      "type": "object",
+      "required": [
+        "pairs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            "AA",
+            "AAA"
+          ],
+          "default": "AA",
+          "description": "AA: 4.5/3/3, AAA: 7/4.5/3 for text, large text, non-text."
+        },
+        "pairs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "foreground",
+              "background"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "foreground": {
+                "type": "string",
+                "minLength": 1
+              },
+              "background": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "text",
+                  "large-text",
+                  "non-text"
+                ],
+                "default": "text"
+              },
+              "over": {
+                "type": "string",
+                "minLength": 1,
+                "default": "surface.default",
+                "description": "Opaque token a translucent background is composited over."
+              }
+            }
+          }
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "contains": {
+        "const": "json"
+      },
+      "items": {
+        "enum": [
+          "css",
+          "json",
+          "ts",
+          "contrast",
+          "catalog",
+          "tailwind",
+          "shadcn",
+          "swift",
+          "compose",
+          "android",
+          "flutter",
+          "icons",
+          "react"
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "const": "contrast"
+          }
+        },
+        {
+          "contains": {
+            "enum": [
+              "css",
+              "ts",
+              "swift",
+              "compose",
+              "android",
+              "flutter"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

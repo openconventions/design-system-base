@@ -17,7 +17,13 @@
     },
     "name": {
       "type": "string",
-      "minLength": 1
+      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$",
+      "description": "Release name <owner>/<repository>, as in the release manifest, e.g. example-co/design-system."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name, e.g. Example Co design system; defaults to name."
     },
     "profile": {
       "enum": [
@@ -39,11 +45,12 @@
     },
     "brand": {
       "type": "string",
-      "description": "Path to the vendored brand release, e.g. external/brand/."
+      "description": "Path to the vendored brand release, relative to design-system.json, e.g. external/brand/."
     },
     "resolver": {
       "type": "string",
-      "pattern": "\\.resolver\\.json$"
+      "pattern": "\\.resolver\\.json$",
+      "description": "Path of the DTCG resolver file, relative to design-system.json."
     },
     "contrast": {
       "type": "object",
@@ -86,6 +93,12 @@
                   "non-text"
                 ],
                 "default": "text"
+              },
+              "over": {
+                "type": "string",
+                "minLength": 1,
+                "default": "surface.default",
+                "description": "Opaque token a translucent background is composited over."
               }
             }
           }
@@ -104,7 +117,6 @@
           "css",
           "json",
           "ts",
-          "fonts",
           "contrast",
           "catalog",
           "tailwind",

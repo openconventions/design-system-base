@@ -1,0 +1,27 @@
+{
+  "$schema": "https://openconventions.github.io/design-system-base/schemas/v1/config.schema.json",
+  "name": "example-co/design-system",
+  "title": "Example Co design system",
+  "profile": "separate",
+  "brand": "external/brand/",
+  "resolver": "src/example.resolver.json",
+  "contrast": {
+    "level": "AA",
+    "pairs": [
+      { "foreground": "content.default", "background": "surface.default" },
+      { "foreground": "content.default", "background": "surface.canvas" },
+      { "foreground": "content.muted", "background": "surface.default" },
+      { "foreground": "content.subtle", "background": "surface.default" },
+      { "foreground": "content.inverse", "background": "surface.inverse" },
+      { "foreground": "content.on-action", "background": "action.default" },
+      { "foreground": "action.text", "background": "surface.default" },
+      { "foreground": "danger.text", "background": "surface.default" },
+      { "foreground": "content.on-danger", "background": "danger.default" },
+      { "foreground": "x-loyalty.text", "background": "surface.default" },
+      { "foreground": "content.on-x-loyalty", "background": "x-loyalty.default" },
+      { "foreground": "border.input", "background": "surface.default", "kind": "non-text" },
+      { "foreground": "border.focus", "background": "surface.default", "kind": "non-text" }
+    ]
+  },
+  "outputs": ["json", "contrast", "css", "ts", "catalog"]
+}
