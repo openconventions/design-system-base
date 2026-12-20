@@ -1,0 +1,2 @@
+Example Sans is a fictional typeface of this test fixture; its files contain no glyphs.
+They may be copied, changed and redistributed without conditions.

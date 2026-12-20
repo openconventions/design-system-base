@@ -1,0 +1,12 @@
+# Licences of this release (REUSE 3.3), written by scripts/build.
+version = 1
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 Open Conventions contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "vocabulary/**"
+SPDX-FileCopyrightText = "2026 Open Conventions contributors"
+SPDX-License-Identifier = "CC-BY-4.0"

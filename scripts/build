@@ -6,9 +6,10 @@
 
 dist/ holds the pipeline (tools/ with the shared release library of handbook-base), the
 vocabulary, the schemas (with the release manifest schema of handbook-base) and the pinned
-Terrazzo packages (package.json, package-lock.json), listed in manifest.json and SHA256SUMS
-(spec/releases.md of handbook-base). An existing dist/ is replaced only if it is empty or an
-earlier release of this base.
+Terrazzo packages (package.json, package-lock.json), and the licence texts they use with a
+REUSE.toml, so a vendored release is REUSE-compliant on its own; everything is listed in
+manifest.json and SHA256SUMS (spec/releases.md of handbook-base). An existing dist/ is replaced
+only if it is empty or an earlier release of this base.
 """
 
 import os
@@ -32,7 +33,24 @@ FILES = {
     "schemas/handbook-base/v1/manifest.schema.json": "external/handbook-base/schemas/v1/manifest.schema.json",
     "package.json": "package.json",
     "package-lock.json": "package-lock.json",
+    "LICENSES/Apache-2.0.txt": "LICENSES/Apache-2.0.txt",
+    "LICENSES/CC-BY-4.0.txt": "LICENSES/CC-BY-4.0.txt",
 }
+# Tools, schemas and package files are Apache-2.0; the vocabulary is CC-BY-4.0, as in REUSE.toml.
+REUSE_TOML = """\
+# Licences of this release (REUSE 3.3), written by scripts/build.
+version = 1
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 Open Conventions contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "vocabulary/**"
+SPDX-FileCopyrightText = "2026 Open Conventions contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+"""
 EXECUTABLE = ["tools/ds.py"]
 
 
@@ -42,6 +60,7 @@ def build(dist):
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / source, path)
         path.chmod(0o755 if target in EXECUTABLE else 0o644)
+    (dist / "REUSE.toml").write_text(REUSE_TOML, encoding="utf-8")
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     manifest = oc_release.write_manifest(dist, NAME, version, executable=EXECUTABLE)
     problems = ds.manifest_problems(manifest)
@@ -72,7 +91,7 @@ def main(argv):
         if dist.exists():
             shutil.rmtree(dist)
         shutil.copytree(fresh, dist)
-    print(f"dist: {len(FILES)} file(s), manifest.json, SHA256SUMS")
+    print(f"dist: {len(FILES)} file(s), REUSE.toml, manifest.json, SHA256SUMS")
     return 0
 
 

@@ -18,7 +18,8 @@ permutation and never appears in an output. So a `brand` modifier can switch to 
 palette has other colours. With a `brand` modifier, every brand is one of its contexts, the
 default context reads the brand release named in the configuration, and there is no set `brand`
 (it would silently fill names a brand lacks from the default brand); its contexts MUST read only
-files of vendored brand releases that match their manifests. `color.palette`, `color.context`
+files of brand releases in the repository (vendored, or built into the product's `dist/brand/`
+for an embedded design system) that match their manifests. `color.palette`, `color.context`
 and `color.role` come only from brand releases; no other set or modifier declares them, so
 nothing overrides a verified brand. The `resolutionOrder` refers only to named sets and
 modifiers, and every source is inline tokens or a plain relative path to a JSON file (no scheme,
@@ -82,6 +83,30 @@ neither the element nor an ancestor sets the attribute:
 | `motion` | `prefers-reduced-motion: reduce` | `reduced` |
 
 Without an attribute or a matching setting, the modifier's default context applies.
+
+A design system MAY let an own modifier's context, or an own context of a reserved modifier,
+follow a further system setting: `systemSettings` in `design-system.json` maps it to one media
+feature, for example `(prefers-reduced-transparency: reduce)` for a context `reduced` of an own
+modifier `x-transparency`, or `(prefers-contrast: less)` for an own context `x-less` of
+`contrast`. It never replaces a setting of the table above and never names a default context,
+and a media feature switches only one context: neither one of the table nor another own setting
+may already use it.
+
+<!-- validate: config.schema.json -->
+```json
+{
+  "name": "example-co/design-system",
+  "licence": "LicenseRef-Example-Co",
+  "copyright": "2026 Example Co",
+  "resolver": "src/example.resolver.json",
+  "contrast": { "pairs": [{ "foreground": "content.default", "background": "surface.default" }] },
+  "systemSettings": {
+    "x-transparency": { "reduced": "(prefers-reduced-transparency: reduce)" },
+    "contrast": { "x-less": "(prefers-contrast: less)" }
+  },
+  "outputs": ["json", "contrast", "css"]
+}
+```
 
 Note (reference pipeline): `tools/ds.py` writes its rules with `:where()`, so they carry no
 specificity and a product's own `:root` overrides win. Its selectors resolve the nearest ancestor

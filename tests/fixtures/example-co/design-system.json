@@ -2,6 +2,8 @@
   "$schema": "https://openconventions.github.io/design-system-base/schemas/v1/config.schema.json",
   "name": "example-co/design-system",
   "title": "Example Co design system",
+  "licence": "LicenseRef-Example-Co",
+  "copyright": "2026 Example Co",
   "profile": "separate",
   "brand": "external/brand/",
   "resolver": "src/example.resolver.json",

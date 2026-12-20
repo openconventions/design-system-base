@@ -60,6 +60,15 @@ def rerelease(brand, change):
     ds.oc_release.write_sha256sums(brand)
 
 
+def reuse_lint(root):
+    """The output of `reuse lint` for a folder if it is not compliant, "" if it is; the gate's
+    dev shell has `reuse`, outside it the check is skipped."""
+    if not shutil.which("reuse"):
+        raise unittest.SkipTest("reuse is not installed (enter the dev shell)")
+    lint = subprocess.run(["reuse", "--root", str(root), "lint"], capture_output=True, text=True)
+    return "" if lint.returncode == 0 else lint.stdout + lint.stderr
+
+
 def css_rules(css):
     """The rules of tokens.css as (media or None, selector, declarations); nesting deeper than
     one @media around one rule is an error."""
@@ -136,6 +145,8 @@ class Pipeline(unittest.TestCase):
         edit(semantic, lambda d: d.update(
             error={"default": colour}, surface={"floating": colour}, action={"x-glow": colour},
         ))
+        with (ds_dir / ds.EXTENSIONS).open("a") as extensions:
+            extensions.write("- `x-glow`: a glow on actions\n")
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
         self.assertIn("error.default: uses the excluded name 'error'", err)
@@ -740,6 +751,256 @@ class Pipeline(unittest.TestCase):
             (ds_dir.parent / "VERSION").unlink()
         self.assertEqual(code, 1, "a VERSION above the design system is not used")
         self.assertIn("no VERSION file next to design-system.json", err)
+
+    # extension points
+
+    def test_own_names_must_be_listed_in_extensions(self):
+        ds_dir = self.copy()
+        (ds_dir / ds.EXTENSIONS).unlink()
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("content.on-x-loyalty: the own name 'x-loyalty' is not listed with a reason "
+                      "in extensions.md", err)
+        (ds_dir / ds.EXTENSIONS).write_text(
+            "# Extensions\n\nFree text about x-loyalty is no entry.\n\n"
+            "- `x-loyalty`: the loyalty programme's colour\n"
+            "- x-retired: no longer used\n"
+            "- `x-twice`: once\n- x-twice: twice\n"
+            "- `x-bare`\n- x-dash – no colon\n- `X-Upper`: wrong case\n")
+        listed, problems = ds.read_extensions(ds_dir)
+        self.assertEqual(sorted(listed), ["X-Upper", "x-bare", "x-dash", "x-loyalty", "x-retired",
+                                          "x-twice"])
+        self.assertEqual([p.split(": ", 2)[-1].split(" (")[0] for p in problems],
+                         ["listed twice", "needs a reason", "needs a reason", "not an own name"])
+        # A reason may start or continue on indented lines; a blank line ends the entry.
+        (ds_dir / ds.EXTENSIONS).write_text(
+            "- `x-loyalty`: the loyalty programme's colour,\n  which no intent means\n"
+            "- `x-later`:\n  a reason on the next line\n- `x-none`:\n\n  not a continuation\n"
+            "- x-colonless\n  is no reason\n")
+        listed, problems = ds.read_extensions(ds_dir)
+        self.assertEqual(listed["x-loyalty"], "the loyalty programme's colour, which no intent means")
+        self.assertEqual(listed["x-later"], "a reason on the next line")
+        self.assertEqual([p.split(": ")[1] for p in problems], ["x-none", "x-colonless"])
+        (ds_dir / ds.EXTENSIONS).write_text(
+            "- `x-loyalty`: the loyalty programme's colour\n- x-retired: no longer used\n")
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("warning: extensions.md: x-retired is listed but not used", err)
+        # Own modifiers, own contexts, variants, states and scale steps count too.
+        modifiers = {"x-season": {"contexts": ["summer", "x-winter"], "default": "summer"},
+                     "colorScheme": {"contexts": ["light", "x-sepia"], "default": "light"}}
+        used = ds.own_names(["surface.raised.x-glass.hover", "font.weight.x-black",
+                             "action.default.x-dragged", "space.4"], modifiers, "x-")
+        self.assertEqual(sorted(used), ["x-black", "x-dragged", "x-glass", "x-season", "x-sepia",
+                                        "x-winter"])
+
+    def test_own_system_settings_switch_own_contexts(self):
+        ds_dir = self.copy()
+        glass = {"surface": {"raised": {"$type": "color", "$value": srgb("#eeeeee")}}}
+
+        def add(resolver):
+            resolver["modifiers"]["x-transparency"] = {
+                "contexts": {"full": [], "reduced": [glass]}, "default": "full"}
+            resolver["modifiers"]["contrast"]["contexts"]["x-less"] = []
+            resolver["resolutionOrder"].append({"$ref": "#/modifiers/x-transparency"})
+
+        edit(ds_dir / "src" / "example.resolver.json", add)
+        with (ds_dir / ds.EXTENSIONS).open("a") as extensions:
+            extensions.write("- `x-transparency`: frosted panels for kiosks\n"
+                             "- `x-less`: softer contrast on request of the system\n")
+        settings = {"x-transparency": {"reduced": "(prefers-reduced-transparency: reduce)"},
+                    "contrast": {"x-less": "(prefers-contrast: less)"}}
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(systemSettings=settings))
+        code, _, err = run("build", ds_dir, "--out", ds_dir / "dist")
+        self.assertEqual(code, 0, err)
+        css = (ds_dir / "dist" / "css" / "tokens.css").read_text()
+        self.assertIn("@media (prefers-reduced-transparency: reduce) {", css)
+        self.assertIn("@media (prefers-contrast: less) {", css)
+        self.assertIn('[data-x-transparency="reduced"]', css)
+        # Platforms without CSS read the same system settings from json/tokens.json.
+        tokens = json.loads((ds_dir / "dist" / "json" / "tokens.json").read_text())
+        self.assertEqual(tokens["systemSettings"], {
+            "colorScheme": {"light": "(prefers-color-scheme: light)",
+                            "dark": "(prefers-color-scheme: dark)"},
+            "contrast": {"high": "(prefers-contrast: more)", "x-less": "(prefers-contrast: less)"},
+            "x-transparency": {"reduced": "(prefers-reduced-transparency: reduce)"}})
+        bad = {"colorScheme": {"dark": "(prefers-color-scheme: dark)"},
+               "x-transparency": {"full": "(prefers-reduced-transparency: no-preference)"},
+               "motion": {"reduced": "(prefers-reduced-motion: reduce)"},
+               "contrast": {"x-less": "(prefers-reduced-transparency: no-preference)",
+                            "x-dim": "(prefers-color-scheme: dark)"}}
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(systemSettings=bad))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("systemSettings: colorScheme=dark: only an own modifier or an own context", err)
+        self.assertIn("systemSettings: x-transparency=full: the default context needs no", err)
+        self.assertIn("systemSettings: motion=reduced: no such modifier context", err)
+        # No media feature switches two contexts: neither a fixed nor another own one.
+        self.assertIn("systemSettings: contrast=x-dim: (prefers-color-scheme: dark) already "
+                      "switches colorScheme=dark", err)
+        self.assertIn("systemSettings: contrast=x-less: (prefers-reduced-transparency: "
+                      "no-preference) already switches x-transparency=full", err)
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(
+            systemSettings={"x-transparency": {"reduced": "screen{} body"}}))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("systemSettings/x-transparency/reduced", err)
+
+    def test_licences_travel_with_the_release(self):
+        self.assertEqual(self.read("LICENSES/LicenseRef-Example-Co.txt"),
+                         (FIXTURE / "LICENSES" / "LicenseRef-Example-Co.txt").read_text())
+        self.assertEqual(self.read("LICENSES/LicenseRef-Example-Font.txt"),
+                         (FIXTURE / "external" / "brand" / "fonts" / "LicenseRef-Example-Font.txt")
+                         .read_text())
+        self.assertTrue((self.dist / "fonts" / "LicenseRef-Example-Font.txt").is_file())
+        self.assertFalse((self.dist / "LICENSES" / "LicenseRef-Example-Proprietary.txt").exists(),
+                         "a font that is not shipped brings no licence text")
+        reuse = self.read("REUSE.toml")
+        self.assertIn('SPDX-FileCopyrightText = "2026 Example Co"\n'
+                      'SPDX-License-Identifier = "LicenseRef-Example-Co"', reuse)
+        self.assertIn('path = ["fonts/LicenseRef-Example-Font.txt", '
+                      '"fonts/woff2/example-sans-bold.woff2", '
+                      '"fonts/woff2/example-sans-regular.woff2"]\n'
+                      'SPDX-FileCopyrightText = "2026 Example Type Studio"\n'
+                      'SPDX-License-Identifier = "LicenseRef-Example-Font"', reuse)
+        self.assertIn('path = ["brand/RIGHTS.md"]\nSPDX-FileCopyrightText = "2026 Example Co"\n'
+                      'SPDX-License-Identifier = "LicenseRef-Example-Co-Brand"', reuse)
+        self.assertEqual(self.read("LICENSES/LicenseRef-Example-Co-Brand.txt"),
+                         (FIXTURE / "external" / "brand" / "LICENSES" /
+                          "LicenseRef-Example-Co-Brand.txt").read_text())
+        fonts = json.loads(self.read("json/fonts.json"))
+        self.assertEqual((fonts["brand"]["licence"], fonts["brand"]["copyright"]),
+                         ("LicenseRef-Example-Co-Brand", "2026 Example Co"))
+        self.assertEqual({f["copyright"] for f in fonts["fonts"]}, {"2026 Example Type Studio"})
+        self.assertIn("REUSE.toml", json.loads(self.read("manifest.json"))["files"])
+        ds_dir = self.copy()
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(licence="MIT"))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("licence MIT: no licence text", err)
+        edit(ds_dir / ds.CONFIG, lambda d: (d.pop("licence"), d.update(licence="MIT OR Apache-2.0")))
+        code, _, err = run("check", ds_dir)
+        self.assertIn("design-system.json: licence: 'MIT OR Apache-2.0' does not match", err)
+        edit(ds_dir / ds.CONFIG, lambda d: d.pop("licence"))
+        code, _, err = run("check", ds_dir)
+        self.assertIn("'licence' is a required property", err)
+        self.assertEqual(reuse_lint(self.dist), "")
+
+    def test_a_brand_that_ships_fonts_names_its_licences(self):
+        manifest = json.loads((FIXTURE / "external" / "brand" / "manifest.json").read_text())
+        self.assertEqual(ds.font_problems(manifest), [])
+        fonts = [{k: v for k, v in f.items() if k != "copyright"} for f in manifest["fonts"]]
+        files = {k: v for k, v in manifest["files"].items()
+                 if k != "LICENSES/LicenseRef-Example-Co-Brand.txt"}
+        cases = {
+            "names no licence of the brand": {**manifest, "licence": None},
+            "has no copyright of the brand": {**manifest, "copyright": " "},
+            "no licence text LICENSES/LicenseRef-Example-Co-Brand.txt": {**manifest, "files": files},
+            "Example Sans: a shipped font needs its copyright": {**manifest, "fonts": fonts},
+        }
+        for expected, case in cases.items():
+            with self.subTest(expected):
+                self.assertIn(expected, "\n".join(ds.font_problems(case)))
+        # A brand without shipped fonts gives nothing to the release and needs neither.
+        bare = {**manifest, "fonts": [f for f in manifest["fonts"] if f.get("redistribute") is False],
+                "files": {k: v for k, v in manifest["files"].items() if not k.startswith("fonts/")}}
+        bare.pop("licence"), bare.pop("copyright")
+        self.assertEqual(ds.font_problems(bare), [])
+        ds_dir = self.copy()
+        rerelease(ds_dir / "external" / "brand", lambda m: m.pop("copyright"))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("ships fonts but has no copyright of the brand", err)
+
+    def test_a_copyright_may_name_several_holders(self):
+        for good in ("2026 Example Co", ["2026 Example Co", "2025 Example Type Studio"]):
+            self.assertTrue(ds.copyright_ok(good), good)
+        for bad in ("", " ", "two\nlines", [], ["2026 Example Co", " "], [1], None):
+            self.assertFalse(ds.copyright_ok(bad), bad)
+        ds_dir = self.copy()
+        studios = ["2026 Example Type Studio", "2024 Example Letter Works"]
+
+        def several(manifest):
+            manifest["copyright"] = ["2026 Example Co", "2026 Example Co brand team"]
+            for font in manifest["fonts"]:
+                if "copyright" in font:
+                    font["copyright"] = studios
+
+        rerelease(ds_dir / "external" / "brand", several)
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(copyright=["2026 Example Co", "2026 Example Ltd"]))
+        out = ds_dir / "dist"
+        code, _, err = run("build", ds_dir, "--out", out)
+        self.assertEqual(code, 0, err)
+        reuse = (out / "REUSE.toml").read_text()
+        for holders in (["2026 Example Co", "2026 Example Ltd"], studios,
+                        ["2026 Example Co", "2026 Example Co brand team"]):
+            self.assertIn(f"SPDX-FileCopyrightText = {json.dumps(holders)}\n", reuse)
+        self.assertEqual(reuse_lint(out), "")
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(copyright=["2026 Example Co", " "]))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("design-system.json: copyright:", err)
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(copyright="2026 Example Co"))
+        rerelease(ds_dir / "external" / "brand", lambda m: m.update(copyright=[]))
+        code, _, err = run("check", ds_dir)
+        self.assertIn("ships fonts but has no copyright of the brand", err)
+
+    def test_the_base_release_carries_its_licences(self):
+        _, base = self.vendored()
+        for licence in ("Apache-2.0", "CC-BY-4.0"):
+            self.assertEqual((base / "LICENSES" / f"{licence}.txt").read_bytes(),
+                             (ROOT / "LICENSES" / f"{licence}.txt").read_bytes())
+        self.assertIn('path = "vocabulary/**"', (base / "REUSE.toml").read_text())
+        self.assertEqual(ds.oc_release.verify(base), [])
+        self.assertEqual(reuse_lint(base), "")
+
+    def embedded(self):
+        """A product embedding the fixture in design/, with its brand built into dist/brand/ and
+        its licence in the product's LICENSES/."""
+        product = Path(self.tmp.name) / f"product-{self.id().rsplit('.', 1)[-1]}"
+        design = product / "design"
+        shutil.copytree(FIXTURE, design)
+        (product / "dist").mkdir()
+        (design / "external" / "brand").rename(product / "dist" / "brand")
+        (design / "external").rmdir()
+        (design / "LICENSES").rename(product / "LICENSES")
+        edit(design / ds.CONFIG, lambda d: d.update(profile="embedded", brand="../dist/brand/"))
+        edit(design / "src" / "example.resolver.json", lambda r: r["sets"]["brand"].update(
+            sources=[{"$ref": "../../dist/brand/tokens/tokens.json"}]))
+        return product, design
+
+    def test_the_embedded_profile_builds_into_dist_design_system(self):
+        product, design = self.embedded()
+        (product / "VERSION").write_text("9.9.9\n")  # the product's own version is not read
+        code, out, err = run("build", design)
+        self.assertEqual(code, 0, err)
+        release = product / "dist" / "design-system"
+        self.assertIn(f"build: {release}:", out)
+        manifest = json.loads((release / "manifest.json").read_text())
+        self.assertEqual(manifest["version"], "1.0.0", "the version comes from design/VERSION")
+        self.assertTrue((release / "LICENSES" / "LicenseRef-Example-Co.txt").is_file())
+        self.assertEqual(ds.oc_release.verify(product / "dist" / "brand"), [])
+        self.assertEqual(run("build", design, "--check")[0], 0)
+        # A brand modifier reads the brand built into the product's dist/brand/ too.
+        self.brand_modifier(design, "../../dist/brand/tokens/tokens.json")
+        code, out, err = run("check", design)
+        self.assertEqual(code, 0, err)
+        self.assertIn("8 permutation(s)", out)
+        # An embedded design system lives in design/, and its licence text in the product.
+        (product / "LICENSES" / "LicenseRef-Example-Co.txt").unlink()
+        code, _, err = run("check", design)
+        self.assertIn(f"no licence text {product / 'LICENSES'}", err)
+        other = product.parent / f"{product.name}-tokens"
+        shutil.copytree(design, other)
+        code, _, err = run("check", other)
+        self.assertEqual(code, 1)
+        self.assertIn("an embedded design system lives in design/ of its product", err)
+
+    def test_a_separate_design_system_builds_into_its_dist_by_default(self):
+        ds_dir = self.copy()
+        code, out, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"build: {ds_dir / 'dist'}:", out)
 
 
 if __name__ == "__main__":

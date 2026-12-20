@@ -3,14 +3,16 @@
 
     python3 tools/ds.py install <ds-dir>
     python3 tools/ds.py check <ds-dir>
-    python3 tools/ds.py build <ds-dir> --out <dist> [--check]
+    python3 tools/ds.py build <ds-dir> [--out <dist>] [--check]
 
 `install` copies the base's package.json and package-lock.json into <ds-dir>/.ds-tools/ and runs
 `npm ci` there, the only step that needs network. `check` validates design-system.json, resolves
 every permutation of the resolver with Terrazzo and checks token names, modifiers, colours,
-contrast in every permutation and scales. `build` runs the same checks and writes dist/ (json,
-css, ts, fonts, catalog, manifest.json, SHA256SUMS); with `--check` it rebuilds in a temporary
-folder and compares the result with <dist> instead.
+contrast in every permutation, scales and the own names listed in extensions.md. `build` runs
+the same checks and writes dist/ (json, css, ts, fonts, catalog, licences with REUSE.toml,
+manifest.json, SHA256SUMS); with `--check` it rebuilds in a temporary folder and compares the
+result with <dist> instead. Without `--out`, a separate design system is built into dist/ next to
+design-system.json, an embedded one into dist/design-system/ of its product.
 
 Needs Python 3 with jsonschema, Node.js and the Terrazzo packages pinned in the base's
 package-lock.json: installed next to the base (its own repository) or by `install` in
@@ -39,6 +41,8 @@ import oc_release  # noqa: E402
 from jsonschema import Draft202012Validator  # noqa: E402
 
 CONFIG = "design-system.json"
+EXTENSIONS = "extensions.md"  # own names with a reason, next to design-system.json
+EMBEDDED_DIR = "design"  # the folder of an embedded design system inside its product
 STANDARD = "openconventions/design-system-base"
 DS_TOOLS = ".ds-tools"  # the Terrazzo installation of a design system (`install`), git-ignored
 # The release manifest schema of handbook-base: in dist/ of this base, else vendored in the repo.
@@ -59,6 +63,8 @@ MEDIA = {
     ("contrast", "high"): "(prefers-contrast: more)",
     ("motion", "reduced"): "(prefers-reduced-motion: reduce)",
 }
+# A media feature with one value, the only form an own system setting may take (spec/modes.md).
+MEDIA_FEATURE = re.compile(r"\([a-z][a-z-]*: [a-z0-9][a-z0-9-]*\)")
 IMPLEMENTED = {"json", "contrast", "css", "ts", "catalog"}
 SCHEMES = {"light", "dark"}  # contexts of colorScheme that set the CSS color-scheme
 # Scales whose values must not decrease (or, for the type ladder, not increase) in this order.
@@ -310,6 +316,183 @@ def modifier_problems(modifiers, sets, vocabulary):
     return problems
 
 
+def system_settings(config):
+    """The system setting per (modifier, context): the fixed ones of spec/modes.md plus the own
+    ones of design-system.json (`systemSettings`)."""
+    own = {(m, c): query for m, contexts in config.get("systemSettings", {}).items()
+           for c, query in contexts.items()}
+    return {**MEDIA, **own}
+
+
+def settings_of(config, modifiers):
+    """The system setting of every modifier context that follows one, fixed or own, as
+    {modifier: {context: media feature}} (json/tokens.json), for platforms without CSS."""
+    media = system_settings(config)
+    found = {name: {c: media[name, c] for c in modifier["contexts"] if (name, c) in media}
+             for name, modifier in modifiers.items()}
+    return {name: contexts for name, contexts in found.items() if contexts}
+
+
+def system_setting_problems(config, modifiers, vocabulary):
+    """An own system setting maps an own modifier's context, or an own context of a reserved
+    modifier, to one media feature; it never replaces a fixed one or the default context, and no
+    media feature switches two contexts, so none competes silently with another."""
+    own, problems = vocabulary["ownPrefix"], []
+    taken = {query: f"{m}={c}" for (m, c), query in MEDIA.items()}
+    for name, contexts in config.get("systemSettings", {}).items():
+        for context, query in contexts.items():
+            where = f"{CONFIG}: systemSettings: {name}={context}"
+            if query in taken:
+                problems.append(f"{where}: {query} already switches {taken[query]}")
+            taken.setdefault(query, f"{name}={context}")
+            if name not in modifiers or context not in modifiers[name]["contexts"]:
+                problems.append(f"{where}: no such modifier context in the resolver")
+            elif not (name.startswith(own) or context.startswith(own)):
+                problems.append(f"{where}: only an own modifier or an own context ({own}…) takes "
+                                "an own system setting")
+            elif context == modifiers[name]["default"]:
+                problems.append(f"{where}: the default context needs no system setting")
+            if not MEDIA_FEATURE.fullmatch(query):
+                problems.append(f"{where}: {query!r} is not one media feature such as "
+                                "(prefers-reduced-transparency: reduce)")
+    return problems
+
+
+ENTRY = re.compile(r"[-*+] +`?([xX]-[^`:\s]*)`?(.*)")
+
+
+def read_extensions(ds_dir):
+    """The own names listed in extensions.md as {name: reason}, and the problems of the list.
+    An entry is a list item `- x-name: reason` (the name may be in backticks); the reason may
+    start or continue on the indented lines below it; other lines are free text."""
+    path = ds_dir / EXTENSIONS
+    if not path.is_file():
+        return {}, []
+    entries, entry = [], None  # [number, name, reason or None without a colon]
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        match = ENTRY.fullmatch(line.strip())
+        if match:
+            rest = match[2].strip()
+            entry = [number, match[1], rest.removeprefix(":").strip() if rest.startswith(":") else None]
+            entries.append(entry)
+        elif entry and line[:1].isspace() and line.strip():
+            if entry[2] is not None:  # a continuation of the reason
+                entry[2] = f"{entry[2]} {line.strip()}".strip()
+        else:
+            entry = None  # a blank or unindented line ends the entry
+    listed, problems = {}, []
+    for number, name, reason in entries:
+        where = f"{EXTENSIONS}:{number}: {name}"
+        if not SEGMENT.fullmatch(name):
+            problems.append(f"{where}: not an own name (lower-case ASCII letters, digits, hyphens)")
+        elif name in listed:
+            problems.append(f"{where}: listed twice")
+        elif not reason:
+            problems.append(f"{where}: needs a reason (`- {name}: why the vocabulary does not "
+                            "cover it`)")
+        listed.setdefault(name, reason or "")
+    return listed, problems
+
+
+def own_names(ids, modifiers, own):
+    """Every own name the semantic tokens and the resolver use, with the first place found:
+    roles, variants, states and scale steps (also the fill of `content.on-x-…`), own modifiers
+    and own contexts."""
+    used = {}
+    for token_id in ids:
+        for part in token_id.split("."):
+            part = part.removeprefix("on-")
+            if part.startswith(own):
+                used.setdefault(part, token_id)
+    for name, modifier in modifiers.items():
+        if name.startswith(own):
+            used.setdefault(name, f"modifier {name}")
+        for context in modifier["contexts"]:
+            if context.startswith(own):
+                used.setdefault(context, f"modifier {name} context {context}")
+    return used
+
+
+def extension_problems(ds_dir, ids, modifiers, vocabulary):
+    """Every own name used must be listed with a reason in extensions.md (spec/vocabulary.md);
+    a listed name nobody uses is a warning. Returns (problems, warnings)."""
+    listed, problems = read_extensions(ds_dir)
+    used = own_names(ids, modifiers, vocabulary["ownPrefix"])
+    problems += [f"{where}: the own name {name!r} is not listed with a reason in {EXTENSIONS}"
+                 for name, where in sorted(used.items()) if name not in listed]
+    warnings = [f"warning: {EXTENSIONS}: {name} is listed but not used"
+                for name in sorted(set(listed) - set(used))]
+    return problems, warnings
+
+
+# --- profiles and licences ----------------------------------------------------------------------
+
+
+def repository_root(ds_dir, config):
+    """The repository a design system lives in: its own folder (separate) or the product that
+    embeds it in design/ (embedded)."""
+    return ds_dir.parent if config.get("profile") == "embedded" else ds_dir
+
+
+def default_out(ds_dir, config):
+    """Where `build` writes without --out: dist/ of a separate design system, dist/design-system/
+    of the product of an embedded one (spec/outputs.md)."""
+    if config.get("profile") == "embedded":
+        return ds_dir.parent / "dist" / "design-system"
+    return ds_dir / "dist"
+
+
+def profile_problems(ds_dir, config):
+    if config.get("profile") == "embedded" and ds_dir.name != EMBEDDED_DIR:
+        return [f"{CONFIG}: an embedded design system lives in {EMBEDDED_DIR}/ of its product, "
+                f"not in {ds_dir.name}/"]
+    return []
+
+
+def licence_text(ds_dir, config):
+    """LICENSES/<licence>.txt of the design system's repository."""
+    return repository_root(ds_dir, config) / "LICENSES" / f"{config['licence']}.txt"
+
+
+def licence_problems(ds_dir, config):
+    text = licence_text(ds_dir, config)
+    if not text.is_file():
+        return [f"{CONFIG}: licence {config['licence']}: no licence text {text}"]
+    return []
+
+
+def reuse_toml(config, fonts):
+    """REUSE.toml of a release: the design system's licence and copyright for its own files, each
+    font's own for the copied font file and its licence text, and the brand's for brand/RIGHTS.md;
+    the last matching entry wins."""
+    q = json.dumps
+    text = lambda lines: q(lines[0]) if len(lines) == 1 else q(list(lines))  # every holder
+    lines = [
+        "# Licences of this release (REUSE 3.3), written by tools/ds.py.",
+        "version = 1",
+        "",
+        "[[annotations]]",
+        'path = "**"',
+        f"SPDX-FileCopyrightText = {text(holders(config['copyright']))}",
+        f"SPDX-License-Identifier = {q(config['licence'])}",
+    ]
+    groups = {}
+    if fonts:
+        groups[holders(fonts["brand"]["copyright"]), fonts["brand"]["licence"]] = {"brand/RIGHTS.md"}
+    for font in (fonts or {}).get("fonts", []):
+        groups.setdefault((holders(font["copyright"]), font["licence"]), set()).update(
+            {font["file"], f"fonts/{font['licence']}.txt"})
+    for (copyright, licence), paths in sorted(groups.items()):
+        lines += [
+            "",
+            "[[annotations]]",
+            f"path = {q(sorted(paths))}",
+            f"SPDX-FileCopyrightText = {text(copyright)}",
+            f"SPDX-License-Identifier = {q(licence)}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
 def rgba(value):
     """sRGB components and alpha of a DTCG colour; other colour spaces use their hex fallback."""
     if not isinstance(value, dict):
@@ -461,6 +644,19 @@ def manifest_problems(manifest):
     ]
 
 
+LICENCE_ID = re.compile(r"LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.+-]*")  # no expression
+LINE = re.compile(r"[^\n\r]*\S[^\n\r]*")  # a copyright line: one line, not blank
+
+
+def copyright_ok(value):
+    """A copyright: one line, or a list of lines for several holders (as in brand-base)."""
+    lines = value if isinstance(value, list) else [value]
+    return bool(lines) and all(isinstance(line, str) and LINE.fullmatch(line) for line in lines)
+
+
+def holders(value):
+    """The copyright lines of a copyright, as a tuple."""
+    return tuple(value) if isinstance(value, list) else (value,)
 FONT_FILE = re.compile(r"fonts/.+\.(woff2|woff|ttf|otf)")
 FONT_STYLES = {"normal", "italic"}  # brand-base identity: `style`
 FONT_WEIGHT = re.compile(r"([1-9]\d{0,3}) ([1-9]\d{0,3})")  # a range of a variable font
@@ -485,10 +681,19 @@ def font_problems(manifest):
     if not isinstance(fonts, list):
         return [f"{oc_release.MANIFEST}: fonts is not a list"]
     problems = []
-    if "RIGHTS.md" not in files and any(
-        isinstance(f, dict) and f.get("redistribute", True) is not False for f in fonts
-    ):
-        problems.append("ships fonts but has no RIGHTS.md with the terms to pass on")
+    if any(isinstance(f, dict) and f.get("redistribute", True) is not False for f in fonts):
+        # The copied fonts and RIGHTS.md keep the brand's licence and copyright (REUSE.toml).
+        if "RIGHTS.md" not in files:
+            problems.append("ships fonts but has no RIGHTS.md with the terms to pass on")
+        licence = manifest.get("licence")
+        if not (isinstance(licence, str) and LICENCE_ID.fullmatch(licence)):
+            problems.append(f"{oc_release.MANIFEST}: ships fonts but names no licence of the brand "
+                            "(one SPDX identifier or LicenseRef-…)")
+        elif f"LICENSES/{licence}.txt" not in files:
+            problems.append(f"{oc_release.MANIFEST}: no licence text LICENSES/{licence}.txt in the "
+                            "release")
+        if not copyright_ok(manifest.get("copyright")):
+            problems.append(f"{oc_release.MANIFEST}: ships fonts but has no copyright of the brand")
     for i, font in enumerate(fonts):
         where = f"{oc_release.MANIFEST}: fonts[{i}]"
         if not isinstance(font, dict) or not all(
@@ -509,8 +714,13 @@ def font_problems(manifest):
             continue
         if "sha256" in font and font["sha256"] != files[file]["sha256"]:
             problems.append(f"{where}: the sha256 of {file} differs from the files table")
-        if f"fonts/{font.get('licence')}.txt" not in files:
-            problems.append(f"{where}: no licence text fonts/{font.get('licence')}.txt in the release")
+        if not (isinstance(font.get("licence"), str) and LICENCE_ID.fullmatch(font["licence"])):
+            problems.append(f"{where}: licence {font.get('licence')!r} is not one SPDX identifier "
+                            "or LicenseRef-…")
+        elif f"fonts/{font['licence']}.txt" not in files:
+            problems.append(f"{where}: no licence text fonts/{font['licence']}.txt in the release")
+        if not copyright_ok(font.get("copyright")):
+            problems.append(f"{where}: {font['family']}: a shipped font needs its copyright")
     return problems
 
 
@@ -542,8 +752,9 @@ def find_brand(ds_dir, config):
 
 
 def brand_fonts(brand):
-    """The shipped fonts of the brand release's manifest: family, weight, style, file, sha256 and
-    licence (json/fonts.json); None if the brand ships no font file."""
+    """The shipped fonts of the brand release's manifest: family, weight, style, file, sha256,
+    licence and copyright, with the brand's licence and copyright (json/fonts.json); None if the
+    brand ships no font file."""
     if brand is None:
         return None
     manifest = brand["manifest"]
@@ -555,13 +766,15 @@ def brand_fonts(brand):
             "file": font["file"],
             "sha256": manifest["files"][font["file"]]["sha256"],
             "licence": font["licence"],
+            "copyright": font["copyright"],
         }
         for font in manifest.get("fonts", [])
         if font.get("redistribute", True) is not False
     ]
     if not faces:
         return None
-    return {"brand": {"name": manifest["name"], "version": manifest["version"]}, "fonts": faces}
+    brand_info = {k: manifest[k] for k in ("name", "version", "licence", "copyright")}
+    return {"brand": brand_info, "fonts": faces}
 
 
 def resolver_files(resolver):
@@ -695,12 +908,13 @@ def brand_set_problems(files, config, brand):
     ]
 
 
-def brand_modifier_problems(files, ds_dir):
-    """Every source a context of the modifier `brand` reads must lie in a vendored brand release
-    inside the design system that matches its manifest and lists the file."""
+def brand_modifier_problems(files, repository):
+    """Every source a context of the modifier `brand` reads must lie in a brand release inside
+    the design system's repository (vendored, or built into dist/brand/ of the product of an
+    embedded one) that matches its manifest and lists the file."""
     problems, checked = [], {}
     for path in files["modifiers"].get("brand", []):
-        root = next((d for d in path.parents if d.is_relative_to(ds_dir) and d != ds_dir
+        root = next((d for d in path.parents if d.is_relative_to(repository) and d != repository
                      and (d / oc_release.MANIFEST).is_file()), None)
         if root is None:
             problems.append(f"resolver: modifier 'brand' reads {path}, which lies in no vendored "
@@ -734,6 +948,9 @@ def analyse(ds_dir, workdir):
     """Loads, resolves and checks a design system; raises Failure with every problem found."""
     check_base()
     config = load_config(ds_dir)
+    problems = profile_problems(ds_dir, config) + licence_problems(ds_dir, config)
+    if problems:
+        raise Failure(problems)
     version = design_version(ds_dir)
     brand = find_brand(ds_dir, config)
     fonts = brand_fonts(brand)
@@ -741,13 +958,19 @@ def analyse(ds_dir, workdir):
     if not resolver.is_file():
         raise Failure([f"{CONFIG}: resolver {config['resolver']} not found"])
     files = resolver_files(resolver)
-    problems = brand_set_problems(files, config, brand) + brand_modifier_problems(files, ds_dir)
+    problems = brand_set_problems(files, config, brand)
+    problems += brand_modifier_problems(files, repository_root(ds_dir, config))
     if problems:
         raise Failure(problems)
     resolved = resolve(ds_dir, config, node_modules(ds_dir), workdir)
     vocabulary = read_json(BASE / "vocabulary" / "v1.json")
     problems = modifier_problems(resolved["modifiers"], resolved["sets"], vocabulary)
+    problems += system_setting_problems(config, resolved["modifiers"], vocabulary)
     ids = sorted({i for p in resolved["permutations"] for i in p["tokens"]})
+    own, warnings = extension_problems(ds_dir, ids, resolved["modifiers"], vocabulary)
+    problems += own
+    for warning in warnings:
+        print(warning, file=sys.stderr)
     for token_id in ids:
         problems += name_problems(token_id, vocabulary)
         missing = [label(p["input"]) for p in resolved["permutations"] if token_id not in p["tokens"]]
@@ -793,9 +1016,10 @@ def selector(input, system, names):
     return "".join(parts) + unset
 
 
-def css_entries(resolved):
+def css_entries(resolved, media=MEDIA):
     """The rules of tokens.css in cascade order: the default permutation on :root, then every
-    permutation per source of its contexts (attribute or system setting), fewest media first."""
+    permutation per source of its contexts (attribute or system setting, `media` per modifier
+    and context), fewest media first."""
     modifiers, permutations = resolved["modifiers"], resolved["permutations"]
     names = list(modifiers)
     default = {n: m["default"] for n, m in modifiers.items()}
@@ -815,16 +1039,16 @@ def css_entries(resolved):
         input = permutation["input"]
         for size in range(len(names) + 1):
             for system in itertools.combinations(names, size):
-                if any(input[n] != default[n] and (n, input[n]) not in MEDIA for n in system):
+                if any(input[n] != default[n] and (n, input[n]) not in media for n in system):
                     continue
-                media = tuple(MEDIA[n, input[n]] for n in system if input[n] != default[n])
-                if size == len(names) and not media:
+                queries = tuple(media[n, input[n]] for n in system if input[n] != default[n])
+                if size == len(names) and not queries:
                     continue  # the :root rule
-                groups.setdefault((index, media), []).append(selector(input, system, names))
-    for (index, media), selectors in sorted(groups.items(), key=lambda g: (len(g[0][1]), g[0][0])):
+                groups.setdefault((index, queries), []).append(selector(input, system, names))
+    for (index, queries), selectors in sorted(groups.items(), key=lambda g: (len(g[0][1]), g[0][0])):
         input = permutations[index]["input"]
         entries.append({
-            "input": input, "include": varying, "label": label(input), "media": list(media),
+            "input": input, "include": varying, "label": label(input), "media": list(queries),
             "selectors": selectors, "comments": False,
             "scheme": scheme(input),
         })
@@ -832,7 +1056,7 @@ def css_entries(resolved):
 
 
 def build_css(ds_dir, config, resolved, modules, workdir):
-    entries, _ = css_entries(resolved)
+    entries, _ = css_entries(resolved, system_settings(config))
     # Breakpoints are data, not CSS variables: media queries cannot read variables.
     ids = sorted({i for p in resolved["permutations"] for i in p["tokens"]
                   if not i.startswith("breakpoint.")})
@@ -1085,7 +1309,9 @@ def build_dist(ds_dir, dist, workdir):
     outputs = set(config["outputs"])
     tokens = {
         "name": config["name"], "version": version,
-        "modifiers": resolved["modifiers"], "permutations": resolved["permutations"],
+        "modifiers": resolved["modifiers"],
+        "systemSettings": settings_of(config, resolved["modifiers"]),
+        "permutations": resolved["permutations"],
     }
     write(dist / "json" / "tokens.json", dumps(tokens))
     write(dist / "json" / "contrast.json", dumps(report))
@@ -1098,6 +1324,17 @@ def build_dist(ds_dir, dist, workdir):
             shutil.copyfile(brand["dir"] / file, dist / file)
         # The brand's redistribution terms travel with its files.
         write(dist / "brand" / "RIGHTS.md", (brand["dir"] / "RIGHTS.md").read_text(encoding="utf-8"))
+    # Licences travel with the release: the texts in LICENSES/ and REUSE.toml (spec/outputs.md).
+    licences = {config["licence"]: licence_text(ds_dir, config)}
+    if fonts:  # brand/RIGHTS.md keeps the brand's licence
+        licence = fonts["brand"]["licence"]
+        licences.setdefault(licence, brand["dir"] / "LICENSES" / f"{licence}.txt")
+    for font in (fonts or {}).get("fonts", []):
+        licences.setdefault(font["licence"], brand["dir"] / "fonts" / f"{font['licence']}.txt")
+    for licence, text in sorted(licences.items()):
+        (dist / "LICENSES").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(text, dist / "LICENSES" / f"{licence}.txt")
+    write(dist / "REUSE.toml", reuse_toml(config, fonts))
     if "css" in outputs:
         css = build_css(ds_dir, config, resolved, node_modules(ds_dir), workdir)
         write(dist / "css" / "tokens.css", css)
@@ -1120,7 +1357,9 @@ def out_problem(ds_dir, config, out):
     if problem:
         return problem
     resolver = (ds_dir / config["resolver"]).resolve()
-    files = [ds_dir / CONFIG, ds_dir / "VERSION", resolver]
+    files = [ds_dir / CONFIG, ds_dir / "VERSION", ds_dir / EXTENSIONS, resolver]
+    if "licence" in config:
+        files.append(licence_text(ds_dir, config))
     if resolver.is_file():
         found = resolver_files(resolver)
         files += [f for key in ("sets", "modifiers") for paths in found[key].values() for f in paths]
@@ -1155,7 +1394,8 @@ def main(argv=None):
     commands.add_parser("check").add_argument("ds_dir", type=Path)
     build = commands.add_parser("build")
     build.add_argument("ds_dir", type=Path)
-    build.add_argument("--out", type=Path, required=True)
+    build.add_argument("--out", type=Path, help="default: dist/ of a separate design system, "
+                       "dist/design-system/ of the product of an embedded one")
     build.add_argument("--check", action="store_true", help="compare a fresh build with --out")
     args = parser.parse_args(argv)
     ds_dir = args.ds_dir.resolve()
@@ -1170,9 +1410,11 @@ def main(argv=None):
                 print(f"check: {config['name']}: {len(resolved['permutations'])} permutation(s), "
                       f"{len(report['pairs'])} contrast pair(s): ok")
                 return 0
-            out = args.out.resolve()  # relative to the caller's folder; ds.py never changes it
+            config = load_config(ds_dir)
+            # --out is relative to the caller's folder; ds.py never changes it.
+            out = args.out.resolve() if args.out else default_out(ds_dir, config)
             if not args.check:
-                problem = out_problem(ds_dir, load_config(ds_dir), out)
+                problem = out_problem(ds_dir, config, out)
                 if problem:
                     raise Failure([problem])
             fresh = workdir / "dist"

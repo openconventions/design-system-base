@@ -37,6 +37,31 @@ All notable changes to this repository are documented here. The format follows
   `opacity.subtle`, `opacity.scrim` and `breakpoint.compact` … `breakpoint.wide`; a state, and an
   own `x-` variant or state, may follow every role (`surface.default.hover`,
   `surface.raised.x-glass`).
+- Extension points along the extension model of handbook-base, listed in `spec/README.md` with
+  what is deliberately not extensible.
+- `extensions.md`: own names are listed as `- x-name: reason`, the reason also on indented
+  continuation lines; `ds.py check` reports own names of the tokens and the resolver that are not
+  listed, entries without a reason or listed twice, and warns about listed names that are not
+  used.
+- Own system settings: `systemSettings` in `design-system.json` lets an own modifier's context, or
+  an own context of a reserved modifier, follow a media feature such as
+  `(prefers-reduced-transparency: reduce)`; a media feature switches only one context, and
+  `json/tokens.json` lists the system setting of every context (`systemSettings`) for platforms
+  without CSS.
+- Licences travel with releases: `design-system.json` names its `licence` (SPDX identifier or
+  `LicenseRef-…`, text in `LICENSES/` of the repository) and `copyright`; `ds.py build` writes the
+  licence texts (also of the brand and of shipped fonts) to `LICENSES/` and a `REUSE.toml` into the
+  release, with the copyright and licence of each font for its files and the brand's for
+  `brand/RIGHTS.md`; `ds.py check` requires the brand manifest's `licence`, `copyright` and each
+  shipped font's `copyright` when the brand ships fonts, and `json/fonts.json` carries them; a
+  copyright is one non-blank line or a list of them for several holders, as in brand-base, and
+  `REUSE.toml` names every holder;
+  `scripts/build` puts the Apache-2.0 and CC-BY-4.0 texts and a `REUSE.toml` into `dist/`.
+- Embedded profile: one version source `design/VERSION`; the design system reads the embedded
+  brand built into the product's `dist/brand/` (also in a `brand` modifier) and is built into the
+  product's `dist/design-system/`; `ds.py check` requires an embedded design system in `design/`.
+- `ds.py build` without `--out` builds into `dist/` (separate) or the product's
+  `dist/design-system/` (embedded).
 
 ### Changed
 

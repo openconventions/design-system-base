@@ -5,17 +5,22 @@
 A design system's check gate MUST verify:
 
 - that `design-system.json` validates against its schema, `VERSION` next to it holds a semantic
-  version, and the vendored brand release matches its manifest and carries the fields the
-  pipeline reads (`brand`, and `fonts` when it ships font files, each with a `style` of `normal`
-  or `italic` and a CSS weight, and `RIGHTS.md`); a resolver set `brand` reads that release, and
-  every context of a `brand` modifier reads only vendored brand releases that match their
-  manifests;
+  version, the text of its `licence` exists in `LICENSES/` of the repository, an embedded design
+  system lives in `design/` of its product, and the brand release (vendored, or built into the
+  product's `dist/brand/`) matches its manifest and carries the fields the pipeline reads
+  (`brand`, and when it ships font files `fonts`, each with a `style` of `normal` or `italic`, a
+  CSS weight, a `licence` and a `copyright`, the brand's `licence` with its text in `LICENSES/`, its
+  `copyright` and `RIGHTS.md`); a resolver set `brand` reads that release, and every context of a
+  `brand` modifier reads only brand releases of the repository that match their manifests;
 - that the sources are valid DTCG 2025.10 and every reference resolves;
 - that every semantic token name belongs to the [vocabulary](vocabulary.md) or starts with `x-`
   (a category, or a role inside a known category), and that no excluded name (`accent`, `primary`,
   `secondary`, `error`, `critical`, also as `on-<name>`) is used;
-- that every semantic token exists in every permutation, and every modifier and context follows
-  [modes](modes.md);
+- that every own name is listed with a reason in `extensions.md`, as
+  [the list of own names](vocabulary.md#the-list-of-own-names) describes, with a warning for a
+  listed name that is not used;
+- that every semantic token exists in every permutation, and every modifier, context and own
+  system setting follows [modes](modes.md);
 - that every colour of every permutation, including those inside borders, shadows and gradients,
   has an sRGB value: an `srgb` colour or the `hex` fallback of another colour space;
 - that every `content.on-<x>` has the fill `<x>.default` and a declared contrast pair on it;

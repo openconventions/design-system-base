@@ -6,6 +6,8 @@
   "type": "object",
   "required": [
     "name",
+    "licence",
+    "copyright",
     "resolver",
     "contrast",
     "outputs"
@@ -24,6 +26,28 @@
       "type": "string",
       "minLength": 1,
       "description": "Display name, e.g. Example Co design system; defaults to name."
+    },
+    "licence": {
+      "type": "string",
+      "pattern": "^(LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.+-]*)$",
+      "description": "Licence of the design system's release: one SPDX licence identifier or LicenseRef-…, no expression; its text is LICENSES/<licence>.txt of the repository (the product's root for an embedded design system)."
+    },
+    "copyright": {
+      "description": "SPDX-FileCopyrightText of the release: one line, e.g. 2026 Example Co, or a list of lines for several holders.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"
+          }
+        }
+      ]
     },
     "profile": {
       "enum": [
@@ -102,6 +126,22 @@
               }
             }
           }
+        }
+      }
+    },
+    "systemSettings": {
+      "type": "object",
+      "description": "Own system settings: per modifier, a media feature per context that follows it, for own modifiers or own contexts (x-…) only (spec/modes.md).",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "type": "string",
+          "pattern": "^\\([a-z][a-z-]*: [a-z0-9][a-z0-9-]*\\)$",
+          "description": "One media feature, e.g. (prefers-reduced-transparency: reduce)."
         }
       }
     },

@@ -1,0 +1,5 @@
+Example Co design system licence (fictional)
+
+Example Co is a fictional organisation of the Open Conventions test fixtures. This text stands in
+for the licence an organisation chooses for its design system; the files it covers may be used
+freely.

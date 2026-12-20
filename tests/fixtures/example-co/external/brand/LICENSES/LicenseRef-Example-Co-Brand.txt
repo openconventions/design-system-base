@@ -1,0 +1,5 @@
+Example Co brand licence (fictional)
+
+Example Co is a fictional organisation of the Open Conventions test fixtures. This text stands in
+for the licence an organisation gives its brand release; the logo and the files it covers were
+drawn for this repository and may be used freely.

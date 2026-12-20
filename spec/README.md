@@ -33,3 +33,35 @@ in capitals are normative.
 
 The vocabulary in machine-readable form lives in [`vocabulary/v1.json`](../vocabulary/v1.json),
 schemas in [`schemas/v1/`](../schemas/v1/).
+
+## Extension points
+
+A design system specialises this base with the six steps of the
+[extension model][extension-model] of the handbook base:
+
+| Step | In a design system |
+| --- | --- |
+| Vocabulary and schema | [`vocabulary/v1.json`](../vocabulary/v1.json) and [`config.schema.json`](../schemas/v1/config.schema.json). |
+| Selection | The roles it needs from the vocabulary; reserved modifiers and their contexts; the outputs; the profile `separate` or `embedded`. |
+| Parameters with defaults | Contrast `level` (`AA`), a pair's `kind` (`text`) and `over` (`surface.default`), the CSS `prefix` (`ds`), the `profile` (`separate`); units, scales and values are its own. |
+| Own additions with `x-` | Categories, roles, variants, states and scale steps ([vocabulary](vocabulary.md#own-roles)); own modifiers and own contexts of reserved ones, with own system settings ([modes](modes.md#switching-and-nesting)); each listed with a reason in `extensions.md`. Data outside the vocabulary, such as print values, goes into DTCG `$extensions`. |
+| Deviation with a reason | None: the contrast ratios come from WCAG 2.2 and the other checks keep outputs consistent; a need the vocabulary misses is an own name, not a deviation. |
+| A built release referenced instead of copied | Products take `dist/` with its manifest, `SHA256SUMS`, licences and `REUSE.toml` ([outputs](outputs.md)) and never copy values. |
+
+Deliberately not extensible, because no plausible use needs it yet:
+
+- **Own outputs.** `outputs` lists the outputs of this base. An output for another platform is
+  built by the organisation's own tooling from `json/tokens.json`, which holds every permutation;
+  shipping it inside the release would need a plug-in interface of the pipeline, which waits for
+  a pilot that needs one. Native platforms go through the `platform` modifier and its free
+  contexts.
+- **Own contrast levels or methods.** `AAA` covers stricter needs; other methods (APCA) are not a
+  stable standard yet.
+- **Ordering of own scales.** Own scale steps are not checked for order; declaring the order of
+  an own scale would be over-engineering.
+- **Excluded names.** They are excluded so that names mean the same in every design system; an
+  own name with `x-` takes their place.
+- **A design system built on another one** (a group and its members), like a child brand: possible
+  later, not needed now.
+
+[extension-model]: https://github.com/openconventions/handbook-base/blob/main/spec/extension-model.md
