@@ -18,15 +18,12 @@ live in `dist/<platform>/` and are listed in the manifest.
 | `brand/RIGHTS.md` | MUST if the brand ships font files | The brand release's `RIGHTS.md`, so the terms of redistribution travel with the copied files. |
 | `LICENSES/`, `REUSE.toml` | MUST | The text of the design system's licence, of the brand's licence (if `brand/RIGHTS.md` is copied) and of every shipped font's licence in `LICENSES/<licence>.txt`, and a [REUSE 3.3][reuse] `REUSE.toml` that gives the release's own files the design system's licence and copyright, each copied font file and its licence text the font's own copyright and licence, and `brand/RIGHTS.md` the brand's, all read from the brand release's manifest, so a vendored release is REUSE-compliant on its own. |
 | `catalog/index.html` | SHOULD | Every role in every mode, the contrast matrix, a type specimen, the interaction contracts. |
-| `tailwind/theme.css` | MAY | Tailwind v4 theme with the default palette switched off. |
-| `adapters/shadcn.css` | MAY | shadcn variables mapped to `--ds-*`. |
-| `swift/`, `compose/`, `android/`, `flutter/` | MAY | Native outputs. |
-| `icons/` | MAY | The organisation's icons in `currentColor`, the brand mark, status symbols. |
 
-The MAY outputs are frozen; where a further one, such as a React wrapper, could come later is
-said under [extension points](README.md#extension-points).
+These are the outputs of this version, each built by the reference pipeline; where a further one,
+such as a React wrapper or a native platform, could come later is said under
+[extension points](README.md#extension-points).
 
-Breakpoints are data (JSON, TypeScript, Tailwind), not CSS variables, because media queries cannot
+Breakpoints are data (JSON, TypeScript), not CSS variables, because media queries cannot
 read variables. Platform differences go through the `platform` modifier, not through new roles.
 
 ## Configuration
@@ -70,7 +67,8 @@ read variables. Platform differences go through the `platform` modifier, not thr
   translucent background is composited over (default `surface.default`); `minimum` is an own
   minimum ratio of the pair, such as 7 for body text, never below the level's minimum for its
   kind.
-- `outputs` lists what the build writes; `json` and `contrast` are always required.
+- `outputs` lists what the build writes, from `json`, `contrast`, `css`, `ts` and `catalog`;
+  `json` and `contrast` are always required, and `css` or `ts` is the platform output.
   `json/fonts.json`, `css/fonts.css` and `brand/RIGHTS.md` are not configured: they are written
   whenever the brand release ships font files.
   An output the pipeline cannot build is an error, never silently skipped.

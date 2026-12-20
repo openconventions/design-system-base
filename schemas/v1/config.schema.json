@@ -169,18 +169,11 @@
       },
       "items": {
         "enum": [
-          "css",
           "json",
-          "ts",
           "contrast",
-          "catalog",
-          "tailwind",
-          "shadcn",
-          "swift",
-          "compose",
-          "android",
-          "flutter",
-          "icons"
+          "css",
+          "ts",
+          "catalog"
         ]
       },
       "allOf": [
@@ -193,15 +186,12 @@
           "contains": {
             "enum": [
               "css",
-              "ts",
-              "swift",
-              "compose",
-              "android",
-              "flutter"
+              "ts"
             ]
           }
         }
-      ]
+      ],
+      "description": "What the build writes: json, contrast and at least one platform output (css or ts); only outputs the reference pipeline builds (spec/outputs.md)."
     }
   }
 }

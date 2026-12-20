@@ -6,13 +6,22 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 export PYTHONDONTWRITEBYTECODE=1
 
-# The vendored release of common is unchanged. While vendir.yml vendors it from the directory
-# ../common/dist (until common is published), it also equals that folder where it exists; once the
-# source is a git tag, the manifest is the only check.
-python3 external/common/tools/oc_release.py verify external/common
-if grep -qE '^[[:space:]]+path: \.\./common/dist[[:space:]]*$' vendir.yml && [ -d ../common/dist ] &&
-  ! diff -r ../common/dist external/common; then
-  echo "external/common differs from ../common/dist: run vendir sync" >&2
+# The vendored releases of common and brand-base are unchanged. While vendir.yml vendors one from
+# the directory ../<name>/dist (until it is published), it also equals that folder where it exists;
+# once the source is a git tag, the manifest is the only check.
+for name in common brand-base; do
+  python3 external/common/tools/oc_release.py verify "external/$name"
+  if grep -qE "^[[:space:]]+path: \\.\\./$name/dist[[:space:]]*\$" vendir.yml && [ -d "../$name/dist" ] &&
+    ! diff -r "../$name/dist" "external/$name"; then
+    echo "external/$name differs from ../$name/dist: run vendir sync" >&2
+    exit 1
+  fi
+done
+# ds.py resolves the schemas of common that the manifest schema of brand-base references from
+# external/common/, so the release of brand-base must ship the same ones.
+if ! diff -r external/common/schemas/v1 external/brand-base/schemas/common/v1; then
+  echo "external/brand-base ships other schemas of common than external/common: vendor releases" \
+    "of common and brand-base that agree" >&2
   exit 1
 fi
 

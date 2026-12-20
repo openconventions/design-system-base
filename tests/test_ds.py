@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -418,10 +419,21 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / "src" / "example.resolver.json", lambda r: r["modifiers"]["brand"].update(
             contexts={"example": [{"$ref": "../external/brand/tokens/tokens.json"}], "example-night": [
                 {"$ref": "../external/brand-night/tokens/tokens.json"}]}))
+        rerelease(night, lambda m: m["standard"].update(version="0.2.0"))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("error: external/brand-night/: manifest.json: built with brand-base 0.2.0; "
+                      "this release of design-system-base supports brand-base >=0.1.0 <0.2.0", err)
+        self.assertNotIn("error: external/brand/:", err, "the main brand release passes")
+        rerelease(night, lambda m: (m["standard"].update(version="0.1.0"), m["usage"].clear()))
+        code, _, err = run("check", ds_dir)
+        self.assertIn("error: external/brand-night/: manifest.json: usage: 'onLight' is a required "
+                      "property\n  hint: fix this in the brand's repository", err)
         edit(night / "tokens" / "tokens.json", lambda d: d["color"]["palette"].pop("night"))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("tokens/tokens.json: content differs from the manifest", err)
+        self.assertIn("error: external/brand-night/: tokens/tokens.json: content differs from the "
+                      "manifest", err)
 
     def test_the_brand_release_must_have_the_fields_the_pipeline_uses(self):
         ds_dir = self.copy()
@@ -429,7 +441,7 @@ class Pipeline(unittest.TestCase):
         rerelease(brand, lambda m: (m.pop("brand"), m.pop("fonts")))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("manifest.json: no brand with slug and name", err)
+        self.assertIn("manifest.json: (root): 'brand' is a required property", err)
         rerelease(brand, lambda m: m.update(brand={"slug": "example", "name": "Example Co",
                                                    "cssPrefix": "ex"}))
         code, _, err = run("check", ds_dir)
@@ -437,6 +449,97 @@ class Pipeline(unittest.TestCase):
         (brand / "fonts" / "fonts.css").write_text("/* changed */\n")
         code, _, err = run("check", ds_dir)
         self.assertIn("fonts/fonts.css: content differs from the manifest", err)
+
+    def test_the_brand_release_follows_the_manifest_schema_of_brand_base(self):
+        manifest = json.loads((FIXTURE / "external" / "brand" / "manifest.json").read_text())
+        # Offline: the schema of brand-base and that of common it references come from this base.
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("network")):
+            self.assertEqual(ds.brand_manifest_problems(manifest), [])
+            problems = ds.brand_manifest_problems({**manifest, "usage": {}, "brand": {
+                "slug": "Example", "name": "Example Co", "cssPrefix": "ex", "x-own": 1}})
+        self.assertEqual(
+            [p.message for p in problems],
+            ["brand: Additional properties are not allowed ('x-own' was unexpected)",
+             "brand/slug: 'Example' does not match '^[a-z0-9]+(-[a-z0-9]+)*$'",
+             "usage: 'onLight' is a required property"])
+        self.assertIn("manifest schema of brand-base >=0.1.0 <0.2.0", problems[0].hint)
+        # The fields common requires come through the schema of brand-base.
+        self.assertIn("(root): 'executable' is a required property", [
+            p.message for p in ds.brand_manifest_problems(
+                {k: v for k, v in manifest.items() if k != "executable"})])
+        ds_dir = self.copy()
+        rerelease(ds_dir / "external" / "brand", lambda m: m["assets"].clear())
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("error: external/brand/: manifest.json: assets: {} should be non-empty", err)
+        self.assertIn("hint: fix this in the brand's repository and vendor its new release: its "
+                      "manifest.json must follow the manifest schema of brand-base", err)
+
+    def test_a_missing_jsonschema_or_referencing_stops_the_tool(self):
+        with mock.patch.object(ds, "Draft202012Validator", None):
+            code, _, err = run("check", FIXTURE)
+        self.assertEqual(code, 2)
+        self.assertIn("error: jsonschema: jsonschema 4.18 or later (with referencing) is not "
+                      "installed\n  hint: enter the dev shell", err)
+
+    def test_the_brand_release_names_a_supported_version_of_brand_base(self):
+        low, high = ds.BRAND_BASE_VERSIONS
+        self.assertEqual(ds.brand_base_range(), f">={low} <{high}")
+        for version in ("0.1.0", "0.1.7"):
+            self.assertTrue(ds.brand_base_supported(version), version)
+        for version in ("0.0.9", "0.1.0-rc.1", "0.2.0-rc.1", "0.2.0", "1.0.0", "0.1", None):
+            self.assertFalse(ds.brand_base_supported(version), version)
+        # The specification states the range, and the vendored brand-base lies in it.
+        self.assertIn(f"built with brand-base `{ds.brand_base_range()}`",
+                      " ".join((ROOT / "spec" / "checks.md").read_text().split()))
+        vendored = json.loads((ROOT / "external" / "brand-base" / "manifest.json").read_text())
+        self.assertEqual(vendored["name"], ds.BRAND_BASE)
+        self.assertTrue(ds.brand_base_supported(vendored["version"]), vendored["version"])
+        # One minor version at a time: that of the vendored brand-base, up to its next minor.
+        major, minor, _ = map(int, (ROOT / "external" / "brand-base" / "VERSION").read_text()
+                              .strip().split("-")[0].split("."))
+        self.assertEqual(ds.BRAND_BASE_VERSIONS, (f"{major}.{minor}.0", f"{major}.{minor + 1}.0"))
+        self.assertEqual(vendored["version"], (ROOT / "external" / "brand-base" / "VERSION")
+                         .read_text().strip())
+        ds_dir = self.copy()
+        brand = ds_dir / "external" / "brand"
+        rebuild = "hint: vendor a release of the brand built with brand-base >=0.1.0 <0.2.0"
+        cases = {  # a newer brand-base may have a design-system-base for it, an older one not
+            "0.2.0": f"{rebuild}, or vendor a release of design-system-base that supports "
+                     "brand-base 0.2.0\n",
+            "0.0.9": f"{rebuild} (build the brand again with that brand-base)\n",
+        }
+        for version, hint in cases.items():
+            with self.subTest(version):
+                rerelease(brand, lambda m: m["standard"].update(version=version))
+                code, _, err = run("check", ds_dir)
+                self.assertEqual(code, 1)
+                self.assertIn(f"error: external/brand/: manifest.json: built with brand-base "
+                              f"{version}; this release of design-system-base supports brand-base "
+                              ">=0.1.0 <0.2.0\n  " + hint, err)
+        # A version that is no semantic version is the schema's error, not a version of brand-base.
+        rerelease(brand, lambda m: m["standard"].update(version="7"))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("error: external/brand/: manifest.json: standard/version: '7' does not match", err)
+        self.assertNotIn("built with brand-base 7", err)
+        rerelease(brand, lambda m: m["standard"].update(name="openconventions/handbook-base",
+                                                        version="0.1.0"))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("manifest.json: names the standard 'openconventions/handbook-base', not "
+                      "openconventions/brand-base: no brand release", err)
+        self.assertIn("hint: vendor the dist/ of a brand built with brand-base", err)
+        manifest = json.loads((brand / "manifest.json").read_text())
+        self.assertEqual([p.message for p in ds.standard_problems(
+            {k: v for k, v in manifest.items() if k != "standard"})],
+            ["names no standard, not openconventions/brand-base: no brand release"])
+        # init refuses such a brand release as well.
+        fresh = Path(self.tmp.name) / "init-unsupported"
+        shutil.copytree(brand, fresh / "external" / "brand")
+        code, _, err = run("init", fresh, "--licence", "MIT", "--copyright", "2026 Example Co")
+        self.assertEqual(code, 1)
+        self.assertIn("names the standard 'openconventions/handbook-base'", err)
 
     def test_the_resolver_brand_set_must_read_the_configured_brand(self):
         ds_dir = self.copy()
@@ -652,6 +755,15 @@ class Pipeline(unittest.TestCase):
         self.assertIn("--ex-content-default:", (consumer / "dist" / "css" / "tokens.css").read_text())
         self.assertEqual(ds.oc_release.verify(base), [])
         self.assertEqual(ds.oc_release.verify(consumer / "dist"), [])
+        # The base ships the manifest schema of brand-base and checks brand releases with it.
+        self.assertFalse((base / "external").exists())
+        self.assertEqual((base / "schemas" / "brand-base" / "v1" / "manifest.schema.json").read_bytes(),
+                         (ROOT / "external" / "brand-base" / "schemas" / "v1" /
+                          "manifest.schema.json").read_bytes())
+        rerelease(consumer / "external" / "brand", lambda m: m.pop("usage"))
+        checked = self.run_vendored(base, "check", consumer)
+        self.assertEqual(checked.returncode, 1, checked.stderr)
+        self.assertIn("manifest.json: (root): 'usage' is a required property", checked.stderr)
 
     def test_a_wrong_terrazzo_or_lock_or_base_is_refused(self):
         consumer, base = self.vendored()
@@ -895,14 +1007,19 @@ class Pipeline(unittest.TestCase):
         files = {k: v for k, v in manifest["files"].items()
                  if k != "LICENSES/LicenseRef-Example-Co-Brand.txt"}
         cases = {
-            "names no licence of the brand": {**manifest, "licence": None},
-            "has no copyright of the brand": {**manifest, "copyright": " "},
             "no licence text LICENSES/LicenseRef-Example-Co-Brand.txt": {**manifest, "files": files},
             "Example Sans: a shipped font needs its copyright": {**manifest, "fonts": fonts},
         }
         for expected, case in cases.items():
             with self.subTest(expected):
                 self.assertIn(expected, "\n".join(ds.font_problems(case)))
+        # The form of the brand's licence and copyright is the manifest schema's of brand-base.
+        for expected, case in {
+            "licence: None is not of type 'string'": {**manifest, "licence": None},
+            "copyright: ' ' does not match": {**manifest, "copyright": " "},
+        }.items():
+            with self.subTest(expected):
+                self.assertIn(expected, "\n".join(p.message for p in ds.brand_manifest_problems(case)))
         # A brand without shipped fonts gives nothing to the release and needs neither.
         bare = {**manifest, "fonts": [f for f in manifest["fonts"] if f.get("redistribute") is False],
                 "files": {k: v for k, v in manifest["files"].items() if not k.startswith("fonts/")}}
@@ -912,7 +1029,7 @@ class Pipeline(unittest.TestCase):
         rerelease(ds_dir / "external" / "brand", lambda m: m.pop("copyright"))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("ships fonts but has no copyright of the brand", err)
+        self.assertIn("manifest.json: (root): 'copyright' is a required property", err)
 
     def test_a_copyright_may_name_several_holders(self):
         for good in ("2026 Example Co", ["2026 Example Co", "2025 Example Type Studio"]):
@@ -945,7 +1062,9 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / ds.CONFIG, lambda d: d.update(copyright="2026 Example Co"))
         rerelease(ds_dir / "external" / "brand", lambda m: m.update(copyright=[]))
         code, _, err = run("check", ds_dir)
-        self.assertIn("ships fonts but has no copyright of the brand", err)
+        self.assertEqual(code, 1)
+        # Of the forms a copyright may take, the error names the one closest to the value.
+        self.assertIn("manifest.json: copyright: [] should be non-empty", err)
 
     def test_the_base_release_carries_its_licences(self):
         _, base = self.vendored()
@@ -1246,11 +1365,40 @@ class Pipeline(unittest.TestCase):
 
     def test_only_the_outputs_of_this_base_are_configured(self):
         schema = json.loads((ROOT / "schemas" / "v1" / "config.schema.json").read_text())
-        config = json.loads((FIXTURE / ds.CONFIG).read_text())
-        config["outputs"].append("react")
-        errors = list(ds.Draft202012Validator(schema).iter_errors(config))
-        self.assertEqual([e.validator for e in errors], ["enum"], "react is no output (frozen)")
-        self.assertNotIn("react", (ROOT / "spec" / "outputs.md").read_text().split("## Configuration")[0])
+        outputs = schema["properties"]["outputs"]
+        # The schema offers exactly the outputs the pipeline builds, and the fixture's build
+        # (with every output) wrote the file of each.
+        self.assertEqual(outputs["items"]["enum"], list(ds.OUTPUTS))
+        self.assertEqual(json.loads((FIXTURE / ds.CONFIG).read_text())["outputs"], list(ds.OUTPUTS))
+        for output, file in ds.OUTPUTS.items():
+            self.assertTrue((self.dist / file).is_file(), output)
+        self.assertLessEqual(set(outputs["allOf"][1]["contains"]["enum"]), set(ds.OUTPUTS))
+        table = (ROOT / "spec" / "outputs.md").read_text().split("## Configuration")[0]
+        for file in ds.OUTPUTS.values():
+            self.assertIn(f"`{file}`", table)
+        for name in ("react", "tailwind", "shadcn", "swift", "compose", "android", "flutter",
+                     "icons"):
+            with self.subTest(name):
+                config = json.loads((FIXTURE / ds.CONFIG).read_text())
+                config["outputs"].append(name)
+                errors = list(ds.Draft202012Validator(schema).iter_errors(config))
+                self.assertEqual([e.validator for e in errors], ["enum"], f"{name} is no output")
+                self.assertNotIn(f"`{name}", table.lower())
+        ds_dir = self.copy()
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(outputs=["json", "contrast", "tailwind"]))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("error: design-system.json#/outputs/2: 'tailwind' is not one of", err)
+        self.assertIn("from the outputs this pipeline builds: json, contrast, css, ts, catalog", err)
+
+    def test_the_build_writes_only_the_configured_outputs(self):
+        ds_dir = self.copy()
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(outputs=["json", "contrast", "ts"]))
+        out = Path(self.tmp.name) / "only-ts"
+        code, _, err = run("build", ds_dir, "--out", out)
+        self.assertEqual(code, 0, err)
+        written = {o for o, file in ds.OUTPUTS.items() if (out / file).is_file()}
+        self.assertEqual(written, {"json", "contrast", "ts"})
 
     # platforms
 

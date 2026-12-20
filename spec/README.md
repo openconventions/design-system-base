@@ -54,14 +54,15 @@ A design system specialises this base with the six steps of the
 
 Deliberately not extensible, because no plausible use needs it yet:
 
-- **Own outputs.** `outputs` lists the outputs of this base. An output for another platform is
-  built by the organisation's own tooling from `json/tokens.json`, which holds every permutation;
-  shipping it inside the release would need a plug-in interface of the pipeline, which waits for
-  a pilot that needs one. Native platforms go through the `platform` modifier and its free
-  contexts. The MAY outputs of [outputs](outputs.md) are frozen for this version: a further one,
-  such as a React wrapper of the tokens, could come later as a MAY output in a minor version of
-  this base, together with its build in the reference pipeline; until then products wrap
-  `ts/tokens.ts` or `css/tokens.css` in their framework themselves.
+- **Own outputs.** `outputs` lists the outputs of this base, each built by the reference
+  pipeline. An output for another platform is built by the organisation's own tooling from
+  `json/tokens.json`, which holds every permutation; shipping it inside the release would need a
+  plug-in interface of the pipeline, which waits for a pilot that needs one. Native platforms go
+  through the `platform` modifier and its free contexts. The [outputs](outputs.md) are fixed for
+  this version: a further one, such as a React wrapper of the tokens, a Tailwind theme or a native
+  platform, could come later as a MAY output in a minor version of this base, together with its
+  build in the reference pipeline; until then products wrap `ts/tokens.ts` or `css/tokens.css` in
+  their framework themselves.
 - **Own contrast levels or methods.** `AAA` covers stricter needs; other methods (APCA) are not a
   stable standard yet.
 - **Ordering of own scales.** Own scale steps are not checked for order; declaring the order of

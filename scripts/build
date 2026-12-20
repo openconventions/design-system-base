@@ -4,14 +4,13 @@
     scripts/build            write dist/
     scripts/build --check    rebuild in a temporary folder and compare with dist/
 
-dist/ holds the pipeline (tools/ with the shared release library of common), the
-vocabulary, the schemas (with the release manifest and findings schemas of common), the
-pinned Terrazzo packages (package.json, package-lock.json), its documentation (VERSION,
-CHANGELOG.md, the specification in spec/ and that of common in spec/common/) and the licence
-texts they use
-with a REUSE.toml, so a vendored release is REUSE-compliant on its own; everything is listed in
-manifest.json and SHA256SUMS (spec/releases.md of common). An existing dist/ is replaced
-only if it is empty or an earlier release of this base.
+dist/ holds the pipeline (tools/ with the shared release library of common), the vocabulary,
+the schemas (with the release manifest and findings schemas of common and the manifest schema of
+brand-base), the pinned Terrazzo packages (package.json, package-lock.json), its documentation
+(VERSION, CHANGELOG.md, the specification in spec/ and that of common in spec/common/) and the
+licence texts they use with a REUSE.toml, so a vendored release is REUSE-compliant on its own;
+everything is listed in manifest.json and SHA256SUMS (spec/releases.md of common). An existing
+dist/ is replaced only if it is empty or an earlier release of this base.
 """
 
 import os
@@ -34,6 +33,9 @@ FILES = {
     "schemas/v1/config.schema.json": "schemas/v1/config.schema.json",
     "schemas/common/v1/manifest.schema.json": "external/common/schemas/v1/manifest.schema.json",
     "schemas/common/v1/findings.schema.json": "external/common/schemas/v1/findings.schema.json",
+    # The manifest schema of brand-base, which a brand release is checked against (spec/checks.md).
+    "schemas/brand-base/v1/manifest.schema.json":
+        "external/brand-base/schemas/v1/manifest.schema.json",
     "package.json": "package.json",
     "package-lock.json": "package-lock.json",
     "VERSION": "VERSION",

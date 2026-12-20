@@ -1,5 +1,7 @@
-# Vendored releases. Until common is published, the source is the local directory of its dist/
-# next to this repository; once published, it becomes a git source pinned to a tag vX.Y.Z.
+# Vendored releases. Until common and brand-base are published, the source is the local
+# directory of their dist/ next to this repository; once published, each becomes a git source
+# pinned to a tag vX.Y.Z. brand-base provides the manifest schema that a brand release is checked
+# against (spec/checks.md).
 apiVersion: vendir.k14s.io/v1alpha1
 kind: Config
 directories:
@@ -8,3 +10,6 @@ directories:
       - path: common
         directory:
           path: ../common/dist
+      - path: brand-base
+        directory:
+          path: ../brand-base/dist

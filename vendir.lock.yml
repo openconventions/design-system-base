@@ -3,5 +3,7 @@ directories:
 - contents:
   - directory: {}
     path: common
+  - directory: {}
+    path: brand-base
   path: external
 kind: LockConfig

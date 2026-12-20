@@ -177,3 +177,29 @@ All notable changes to this repository are documented here. The format follows
 - The output `react` is no longer in the configuration schema or in `spec/outputs.md`: it was never
   built, and the MAY outputs are frozen; `spec/README.md` says that a React wrapper could come later
   as a MAY output in a minor version of this base.
+- The configuration schema offers only the outputs `ds.py` builds (`json`, `contrast`, `css`, `ts`,
+  `catalog`; decision 0031 of the project handbook): `tailwind`, `shadcn`, `swift`, `compose`,
+  `android`, `flutter` and `icons` are gone from the schema, from `spec/outputs.md` and from
+  `spec/README.md`, so `ds.py` no longer needs a check of its own for an output it does not build;
+  the hint of `outputs` names the outputs it builds. A test keeps the schema's outputs and the
+  outputs `ds.py` builds (`OUTPUTS`, with the file of each) equal; a further output comes in a minor
+  version together with its build.
+- `ds.py` checks a brand release against the manifest schema of brand-base (with that of common it
+  references, offline) instead of the release manifest schema of common and a check of its own for
+  `brand`, and requires its `standard` to be `openconventions/brand-base` in a supported version,
+  `>=0.1.0 <0.2.0`, stated in `spec/checks.md` under "Supported brand releases": one minor version
+  of brand-base at a time, that of the vendored brand-base up to its next minor version (a test
+  keeps both equal). A brand release of another standard, of another version or with a manifest
+  outside the schema is an error with a hint, in `check`, `build`, `init` and for every brand
+  release a `brand` modifier reads (located at its folder with a trailing `/`, like `brand`); a
+  version that is no semantic version is the schema's error, a version below the range asks for
+  the brand to be built again, and of the alternatives of an `anyOf` or `oneOf` the error names
+  the closest one. The release of brand-base is vendored with vendir into `external/brand-base/`
+  (a directory source `../brand-base/dist` until brand-base is published), `scripts/check`
+  verifies it like that of common and requires the schemas of common it ships to equal
+  `external/common/`'s, and the release ships its manifest schema in `schemas/brand-base/v1/`.
+  The checks of the brand's fonts no longer repeat what that schema guarantees (the form of the
+  brand's licence and copyright, a list of fonts with family, style and licence). Without
+  jsonschema 4.18 or later the tool says that it needs that version with `referencing`. The
+  Markdown and link checks of `scripts/check` skip `external/`, whose releases are checked where
+  they are built.

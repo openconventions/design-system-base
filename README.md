@@ -14,7 +14,8 @@ own UI components and frameworks and share names, values and rules.
 
 Any organisation whose products share colours, type, spacing and modes such as light and dark,
 and whose work lives in at least one repository: a company with several apps, a club with a
-website and a newsletter, an agency for its clients. It needs a brand release of brand-base. What
+website and a newsletter, an agency for its clients. It needs a brand release of brand-base, in a
+[supported version](spec/checks.md#supported-brand-releases). What
 you get is one release built from the brand: semantic tokens with checked contrast in every mode,
 CSS variables that switch by attribute and system setting, flat values for platforms without
 CSS, the brand's fonts with their licences and a catalogue page. Front-end developers start with
@@ -107,7 +108,10 @@ folder; the comparison ends when the source becomes a git tag. Until common is p
 `vendir.yml` names the directory `../common/dist`; after its first release the source becomes a
 `git` source pinned to a tag `vX.Y.Z`. Every release of design-system-base ships
 `tools/oc_release.py`, the schemas of common in `schemas/common/v1/` and its specification in
-`spec/common/`, so a vendored design-system-base needs nothing else.
+`spec/common/`, so a vendored design-system-base needs nothing else. The release of brand-base is
+vendored the same way into `external/brand-base/` (`../brand-base/dist` until it is published);
+design-system-base ships its manifest schema in `schemas/brand-base/v1/`, against which `ds.py`
+checks a brand release offline ([supported brand releases](spec/checks.md#supported-brand-releases)).
 
 ## Documentation
 

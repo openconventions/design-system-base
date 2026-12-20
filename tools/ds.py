@@ -54,6 +54,8 @@ import oc_release  # noqa: E402
 
 try:
     from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import best_match
+    from referencing import Registry, Resource  # a dependency of jsonschema 4.18 and later
 except ImportError:  # main() reports it: the tool cannot run without it (exit code 2)
     Draft202012Validator = None
 
@@ -67,6 +69,18 @@ MANIFEST_SCHEMAS = [
     BASE / "schemas" / "common" / "v1" / "manifest.schema.json",
     BASE / "external" / "common" / "schemas" / "v1" / "manifest.schema.json",
 ]
+# A brand release is checked against the manifest schema of brand-base (spec/checks.md), which
+# includes that of common: in dist/ of this base, else vendored in the repo.
+BRAND_BASE = "openconventions/brand-base"
+BRAND_MANIFEST_SCHEMAS = [
+    BASE / "schemas" / "brand-base" / "v1" / "manifest.schema.json",
+    BASE / "external" / "brand-base" / "schemas" / "v1" / "manifest.schema.json",
+]
+# The versions of brand-base whose brand releases this release supports, the `standard` of the
+# brand release's manifest: from the first (inclusive) to the second (exclusive). It is one minor
+# version, that of the vendored brand-base whose manifest schema the release ships, so the upper
+# bound is always its next minor version (spec/checks.md).
+BRAND_BASE_VERSIONS = ("0.1.0", "0.2.0")
 SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?")
 SEGMENT = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 THRESHOLDS = {
@@ -82,7 +96,15 @@ MEDIA = {
 }
 # A media feature with one value, the only form an own system setting may take (spec/modes.md).
 MEDIA_FEATURE = re.compile(r"\([a-z][a-z-]*: [a-z0-9][a-z0-9-]*\)")
-IMPLEMENTED = {"json", "contrast", "css", "ts", "catalog"}
+# Every output this pipeline builds and the file it writes; the `outputs` of the configuration
+# schema are exactly these (spec/outputs.md).
+OUTPUTS = {
+    "json": "json/tokens.json",
+    "contrast": "json/contrast.json",
+    "css": "css/tokens.css",
+    "ts": "ts/tokens.ts",
+    "catalog": "catalog/index.html",
+}
 SCHEMES = {"light", "dark"}  # contexts of colorScheme that set the CSS color-scheme
 # Scales whose values must not decrease (or, for the type ladder, not increase) in this order.
 LADDERS = [
@@ -248,7 +270,8 @@ CONFIG_HINTS = {  # a hint per field of design-system.json that fails its schema
     "systemSettings": "map an own modifier context to one media feature, such as "
                       "{\"x-transparency\": {\"reduced\": \"(prefers-reduced-transparency: "
                       "reduce)\"}}",
-    "outputs": "list json, contrast and at least one platform output (css or ts) in outputs",
+    "outputs": "list json, contrast and at least one platform output (css or ts) in outputs, "
+               f"from the outputs this pipeline builds: {', '.join(OUTPUTS)}",
 }
 
 
@@ -277,11 +300,6 @@ def load_config(ds_dir):
                                "position named")])
     schema = read_json(BASE / "schemas" / "v1" / "config.schema.json")
     problems = [config_finding(e) for e in Draft202012Validator(schema).iter_errors(config)]
-    for output in sorted(set(config.get("outputs", [])) - IMPLEMENTED) if isinstance(
-            config, dict) and isinstance(config.get("outputs"), list) else []:
-        problems.append(Finding(f"{CONFIG}#/outputs", f"{output!r} is not built by this pipeline "
-                                "yet", f"remove {output} from outputs in {CONFIG}; this pipeline "
-                                f"builds {', '.join(sorted(IMPLEMENTED))}"))
     if problems:
         raise Failure(problems)
     return config
@@ -986,36 +1004,26 @@ def weight_ok(weight):
 
 
 def font_problems(manifest):
-    """Problems of the brand manifest's `fonts`, the fields this pipeline relies on."""
+    """Problems of the brand manifest's `fonts`, the fields this pipeline relies on beyond the
+    manifest schema of brand-base. The manifest has passed that schema (brand_manifest_problems),
+    which guarantees the form of the brand's licence and copyright and a list of fonts, each with
+    a family, a style and a licence."""
     files, fonts = manifest["files"], manifest.get("fonts")
     shipped_files = sorted(f for f in files if FONT_FILE.fullmatch(f))
     if fonts is None:
         if shipped_files:
             return [f"ships {shipped_files[0]} but {oc_release.MANIFEST} has no fonts list"]
         return []
-    if not isinstance(fonts, list):
-        return [f"{oc_release.MANIFEST}: fonts is not a list"]
     problems = []
-    if any(isinstance(f, dict) and f.get("redistribute", True) is not False for f in fonts):
+    if any(f.get("redistribute", True) is not False for f in fonts):
         # The copied fonts and RIGHTS.md keep the brand's licence and copyright (REUSE.toml).
         if "RIGHTS.md" not in files:
             problems.append("ships fonts but has no RIGHTS.md with the terms to pass on")
-        licence = manifest.get("licence")
-        if not (isinstance(licence, str) and LICENCE_ID.fullmatch(licence)):
-            problems.append(f"{oc_release.MANIFEST}: ships fonts but names no licence of the brand "
-                            "(one SPDX identifier or LicenseRef-…)")
-        elif f"LICENSES/{licence}.txt" not in files:
-            problems.append(f"{oc_release.MANIFEST}: no licence text LICENSES/{licence}.txt in the "
-                            "release")
-        if not copyright_ok(manifest.get("copyright")):
-            problems.append(f"{oc_release.MANIFEST}: ships fonts but has no copyright of the brand")
+        if f"LICENSES/{manifest['licence']}.txt" not in files:
+            problems.append(f"{oc_release.MANIFEST}: no licence text "
+                            f"LICENSES/{manifest['licence']}.txt in the release")
     for i, font in enumerate(fonts):
         where = f"{oc_release.MANIFEST}: fonts[{i}]"
-        if not isinstance(font, dict) or not all(
-            isinstance(font.get(k), str) for k in ("family", "style")
-        ):
-            problems.append(f"{where}: needs family and style")
-            continue
         if font["style"] not in FONT_STYLES:
             problems.append(f"{where}: style {font['style']!r} is not one of {sorted(FONT_STYLES)}")
         if not weight_ok(font.get("weight", 400)):
@@ -1029,32 +1037,90 @@ def font_problems(manifest):
             continue
         if "sha256" in font and font["sha256"] != files[file]["sha256"]:
             problems.append(f"{where}: the sha256 of {file} differs from the files table")
-        if not (isinstance(font.get("licence"), str) and LICENCE_ID.fullmatch(font["licence"])):
-            problems.append(f"{where}: licence {font.get('licence')!r} is not one SPDX identifier "
-                            "or LicenseRef-…")
-        elif f"fonts/{font['licence']}.txt" not in files:
+        if f"fonts/{font['licence']}.txt" not in files:
             problems.append(f"{where}: no licence text fonts/{font['licence']}.txt in the release")
-        if not copyright_ok(font.get("copyright")):
+        if "copyright" not in font:  # its form is the schema's
             problems.append(f"{where}: {font['family']}: a shipped font needs its copyright")
     return problems
 
 
+VENDOR_AGAIN = "vendor the brand release again unchanged from its release (never edit its files)"
+FIX_BRAND = "fix this in the brand's repository and vendor its new release"
+
+
+def version_key(version):
+    """A semantic version in the order of Semantic Versioning, a pre-release before its release
+    (build metadata is not part of a release version)."""
+    major, minor, patch, pre = SEMVER.fullmatch(version).groups()
+    return int(major), int(minor), int(patch), pre is None
+
+
+def brand_base_range():
+    """The supported versions of brand-base as a range, such as `>=0.1.0 <0.2.0`."""
+    return f">={BRAND_BASE_VERSIONS[0]} <{BRAND_BASE_VERSIONS[1]}"
+
+
+def brand_base_supported(version):
+    """Whether brand releases of this version of brand-base are supported: at least the first
+    of BRAND_BASE_VERSIONS and below the second, whose pre-releases are below it as well."""
+    low, high = (version_key(v) for v in BRAND_BASE_VERSIONS)
+    if not (isinstance(version, str) and SEMVER.fullmatch(version)):
+        return False
+    key = version_key(version)
+    return low <= key and key[:3] < high[:3]
+
+
+def standard_problems(manifest):
+    """Problems of the `standard` a brand release names: brand-base in a supported version."""
+    standard = manifest.get("standard") if isinstance(manifest, dict) else None
+    name = standard.get("name") if isinstance(standard, dict) else None
+    version = standard.get("version") if isinstance(standard, dict) else None
+    if name != BRAND_BASE:
+        named = f"names the standard {name!r}" if name else "names no standard"
+        return [Finding(oc_release.MANIFEST, f"{named}, not {BRAND_BASE}: no brand release",
+                        f"vendor the dist/ of a brand built with brand-base, whose manifest names "
+                        f"the standard {BRAND_BASE}")]
+    if not (isinstance(version, str) and SEMVER.fullmatch(version)):
+        return []  # no version to compare: the manifest schema reports it
+    if not brand_base_supported(version):
+        rebuild = f"vendor a release of the brand built with brand-base {brand_base_range()}"
+        older = version_key(version) < version_key(BRAND_BASE_VERSIONS[0])
+        return [Finding(oc_release.MANIFEST, f"built with brand-base {version}; this release of "
+                        f"design-system-base supports brand-base {brand_base_range()}",
+                        f"{rebuild} (build the brand again with that brand-base)" if older else
+                        f"{rebuild}, or vendor a release of design-system-base that supports "
+                        f"brand-base {version}")]
+    return []
+
+
+def brand_manifest_problems(manifest):
+    """Problems of a brand release's manifest against the manifest schema of brand-base, with
+    the release manifest schema of common it references by its $id; offline, from the schemas of
+    this base."""
+    common = read_json(next(p for p in MANIFEST_SCHEMAS if p.is_file()))
+    schema = read_json(next(p for p in BRAND_MANIFEST_SCHEMAS if p.is_file()))
+    registry = Registry().with_resource(common["$id"], Resource.from_contents(common))
+    errors = Draft202012Validator(schema, registry=registry).iter_errors(manifest)
+    hint = (f"{FIX_BRAND}: its manifest.json must follow the manifest schema of brand-base "
+            f"{brand_base_range()} (schemas/brand-base/v1/manifest.schema.json of design-system-base)")
+    # Of an error with alternatives (anyOf, oneOf), the one that fits the value best.
+    errors = [best_match([e]) for e in errors]
+    return [
+        Finding(oc_release.MANIFEST, f"{'/'.join(map(str, e.absolute_path)) or '(root)'}: "
+                f"{e.message}", hint)
+        for e in sorted(errors, key=lambda e: [str(p) for p in e.absolute_path])
+    ]
+
+
 def brand_release_problems(root):
-    """Problems of a vendored brand release (a brand-base release matching its manifest) and its
-    manifest, None if it has none to read."""
+    """Problems of a vendored brand release and its manifest, None if it has none to read: it
+    matches its manifest, names brand-base in a supported version as its standard and follows
+    the manifest schema of brand-base."""
     problems = oc_release.verify(root)
     if problems:
         return problems, None
     manifest = read_json(root / oc_release.MANIFEST)
-    problems = manifest_problems(manifest)
-    brand = manifest.get("brand")
-    if not isinstance(brand, dict) or not all(isinstance(brand.get(k), str) for k in ("slug", "name")):
-        problems.append(f"{oc_release.MANIFEST}: no brand with slug and name (a brand-base release)")
-    return problems, manifest
-
-
-VENDOR_AGAIN = "vendor the brand release again unchanged from its release (never edit its files)"
-FIX_BRAND = "fix this in the brand's repository and vendor its new release"
+    return standard_problems(manifest) or brand_manifest_problems(manifest), manifest
 
 
 def brand_hint(problems, manifest):
@@ -1276,7 +1342,8 @@ def brand_modifier_problems(files, repository):
             continue
         if root not in checked:
             checked[root], manifest = brand_release_problems(root)
-            problems += located(root, brand_hint(checked[root], manifest))
+            # The folder of the release with a trailing /, as `brand` in design-system.json names it.
+            problems += located(f"{shown(root)}/", brand_hint(checked[root], manifest))
         if not checked[root] and not path.is_file():
             problems.append(Finding("resolver", f"modifier 'brand' reads {shown(path)}, which is missing",
                                     "point the context to the tokens/tokens.json of that release"))
@@ -1869,8 +1936,8 @@ def build_dist(ds_dir, dist, workdir):
         "systemSettings": settings_of(config, resolved["modifiers"]),
         "permutations": resolved["permutations"],
     }
-    write(dist / "json" / "tokens.json", dumps(tokens))
-    write(dist / "json" / "contrast.json", dumps(report))
+    write(dist / OUTPUTS["json"], dumps(tokens))
+    write(dist / OUTPUTS["contrast"], dumps(report))
     if fonts:  # the shipped font files and licence texts, at their paths in the brand release
         write(dist / "json" / "fonts.json", dumps(fonts))
         write(dist / "css" / "fonts.css", "\n".join(font_faces(fonts, "../")) + "\n")
@@ -1893,11 +1960,11 @@ def build_dist(ds_dir, dist, workdir):
     write(dist / "REUSE.toml", reuse_toml(config, fonts))
     if "css" in outputs:
         css = build_css(ds_dir, config, resolved, node_modules(ds_dir), workdir)
-        write(dist / "css" / "tokens.css", css)
+        write(dist / OUTPUTS["css"], css)
     if "ts" in outputs:
-        write(dist / "ts" / "tokens.ts", build_ts(resolved, fonts))
+        write(dist / OUTPUTS["ts"], build_ts(resolved, fonts))
     if "catalog" in outputs:
-        write(dist / "catalog" / "index.html", build_catalog(config, version, resolved, report, fonts))
+        write(dist / OUTPUTS["catalog"], build_catalog(config, version, resolved, report, fonts))
     standard = {"name": STANDARD, "version": base_version()}
     manifest = oc_release.write_manifest(dist, config["name"], version, standard=standard)
     problems = manifest_problems(manifest)
@@ -2493,8 +2560,9 @@ def main(argv=None):
     _COLLECTED = [] if args.json else None
     if Draft202012Validator is None:
         _COLLECTED = None
-        missing = Finding("jsonschema", "the Python package is not installed", "enter the dev "
-                          "shell, or install the Python package jsonschema")
+        missing = Finding("jsonschema", "jsonschema 4.18 or later (with referencing) is not "
+                          "installed", "enter the dev shell, or install the Python package "
+                          "jsonschema 4.18 or later")
         print(findings_json(args.command, args.ds_dir, [missing]) if args.json else missing.as_text(),
               end="" if args.json else "\n", file=sys.stdout if args.json else sys.stderr)
         return 2

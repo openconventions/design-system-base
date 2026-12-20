@@ -7,12 +7,13 @@ A design system's check gate MUST verify:
 - that `design-system.json` validates against its schema, `VERSION` next to it holds a semantic
   version with an entry in `CHANGELOG.md` beside it, the text of its `licence` exists in `LICENSES/`
   of the repository, an embedded design system lives in `design/` of its product, and the brand
-  release (vendored, or built into the product's `dist/brand/`) matches its manifest and carries the
-  fields the pipeline reads (`brand`, and when it ships font files `fonts`, each with a `style` of
-  `normal` or `italic`, a CSS weight, a `licence` and a `copyright`, the brand's `licence` with its
-  text in `LICENSES/`, its `copyright` and `RIGHTS.md`); a resolver set `brand` reads that release,
-  and every context of a `brand` modifier reads only brand releases of the repository that match
-  their manifests;
+  release (vendored, or built into the product's `dist/brand/`) is a
+  [supported brand release](#supported-brand-releases) that matches its manifest and carries the
+  fields the pipeline reads beyond the manifest schema of brand-base (when it ships font files
+  `fonts`, each with a `style` of `normal` or `italic`, a CSS weight and, if shipped, a `copyright`,
+  the text of the brand's `licence` in `LICENSES/` and `RIGHTS.md`); a resolver set `brand` reads
+  that release, and every context of a `brand` modifier reads only supported brand releases of the
+  repository that match their manifests;
 - that the sources are valid DTCG 2025.10 and every reference resolves;
 - that every semantic token name belongs to the [vocabulary](vocabulary.md) or starts with `x-`
   (a category, or a role inside a known category), and that no excluded name (`accent`, `primary`,
@@ -46,6 +47,24 @@ A design system's check gate MUST verify:
 Products SHOULD use a lint for raw colour and length values outside the design system and, while
 they still keep copies, a drift test against the released JSON.
 
+## Supported brand releases
+
+This version of design-system-base supports brand releases built with brand-base
+`>=0.1.0 <0.2.0`: the `standard` of the brand release's manifest MUST name
+`openconventions/brand-base` in a version from 0.1.0 up to, but not including, 0.2.0 (so no
+pre-release of 0.2.0 either), and the manifest MUST validate against the manifest schema of
+brand-base, which includes the release manifest of common. The release of design-system-base ships
+that schema in `schemas/brand-base/v1/manifest.schema.json`, so the check needs no network. A
+brand release of another standard, of a version outside the range or with a manifest that does not
+follow the schema is an error with a hint.
+
+A release of design-system-base supports one minor version of brand-base at a time: the one whose
+release it vendors and whose manifest schema it ships, from its first patch version up to, but not
+including, the next minor version, because only that schema describes the manifest. A brand
+release of a later minor version needs a release of design-system-base that ships its schema.
+Moving to another minor version of brand-base drops the previous one and is a breaking change
+([versions](#versions)).
+
 ## Versions
 
 | Change | Version |
@@ -53,6 +72,7 @@ they still keep copies, a drift test against the released JSON.
 | A renamed or removed token, a changed meaning, a moved file in `dist/` | major, with a `$deprecated` alias kept for at least one minor version first |
 | A new token, mode or output | minor |
 | A new value with the same meaning | patch |
+| Supporting another minor version of brand-base ([supported brand releases](#supported-brand-releases)) | major (a minor before 1.0.0) |
 
 Before 1.0.0 a minor version may break, as Semantic Versioning allows. A value that breaks a
 contrast rule MUST fail the build; it is never released.
