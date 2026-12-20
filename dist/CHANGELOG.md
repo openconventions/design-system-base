@@ -147,3 +147,8 @@ All notable changes to this repository are documented here. The format follows
   common there (`external/common/spec/` in this repository, rewritten by `scripts/build`). The
   comparison of `external/common/` with `../common/dist` runs only while `vendir.yml` names that
   directory.
+- Tests show that `ds.py init` reports a licence placeholder only for a text it writes, not for one
+  it keeps, and that the placeholder of a `LicenseRef-…` licence gives no spdx.org link.
+- The vendored release of common has the interface of checks with its trust model,
+  `oc_release.py --help`, `verify` of several folders and `verify` reporting symbolic links in a
+  release.

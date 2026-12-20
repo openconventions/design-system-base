@@ -65,6 +65,25 @@ class Adoption(unittest.TestCase):
 
     # init
 
+    def test_placeholder_licence_texts(self):
+        # A LicenseRef-… has no text on spdx.org: its placeholder asks for the terms instead.
+        ds_dir = self.initialised()
+        text = (ds_dir / "LICENSES" / "LicenseRef-Example-Co.txt").read_text()
+        self.assertIn(ds.PLACEHOLDER, text)
+        self.assertNotIn("spdx.org", text)
+        self.assertIn("https://spdx.org/licenses/MIT.html", ds.licence_placeholder("MIT"))
+        # A licence text that is already there is kept and is no placeholder, for init and for check.
+        kept = self.separate("kept")
+        (kept / "LICENSES").mkdir()
+        (kept / "LICENSES" / "LicenseRef-Example-Co.txt").write_text("All rights reserved.\n")
+        code, out, err = run("init", kept, *LICENCE, "--force")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("placeholder", err)
+        self.assertEqual((kept / "LICENSES" / "LicenseRef-Example-Co.txt").read_text(), "All rights reserved.\n")
+        code, data = findings("check", kept)
+        self.assertEqual(code, 0, data)
+        self.assertFalse([f for f in data["findings"] if "placeholder" in f["message"]], data)
+
     def test_init_writes_a_design_system_that_checks_and_builds(self):
         ds_dir = self.separate()
         code, out, err = run("init", ds_dir, *LICENCE)
