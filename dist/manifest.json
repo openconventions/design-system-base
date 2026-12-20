@@ -25,6 +25,10 @@
       "sha256": "6b6417b506ca32c05c252217413434b63e9128e5567eafafdd09ce40b158a0f6",
       "bytes": 302
     },
+    "schemas/handbook-base/v1/findings.schema.json": {
+      "sha256": "5bc5c723634c2e7318779fe02d5358323bfe5a42252db586402194c1568ab1c5",
+      "bytes": 2893
+    },
     "schemas/handbook-base/v1/manifest.schema.json": {
       "sha256": "8ec65137a77c732b191d8454f87281589aa05f4976d72c5dc55203d9c97ad673",
       "bytes": 2217
@@ -34,8 +38,8 @@
       "bytes": 5221
     },
     "tools/ds.py": {
-      "sha256": "cf815b1217c8c158690a958ab6ab0994ef7ef728a8729eb0645c936262f6950d",
-      "bytes": 68674
+      "sha256": "750b34a60314dbe1ceaa28b6f8eeaad063f51c1565023626a6f2645713ce6497",
+      "bytes": 105315
     },
     "tools/oc_release.py": {
       "sha256": "db2c9a30f58195a5c7c21a1d6b92aeb6c8c0babac2ca61ce58233720a2ad4304",

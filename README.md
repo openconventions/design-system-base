@@ -10,26 +10,50 @@ own components and frameworks and share names, values and rules.
 > Status: draft 0.1.0. The specification, vocabulary, configuration schema and the reference
 > pipeline (`tools/ds.py` with Terrazzo) exist; further platform outputs follow.
 
-## Quick start
+## Minimal path
 
-1. Vendor the brand release (`external/brand/`) and this base's release
-   (`external/design-system-base/`, the `dist/` of a tag).
-2. Write primitives and semantic tokens that reference the brand, and describe modes in a resolver
-   file with a set `semantic` ([modes](spec/modes.md)).
-3. Configure name, licence, contrast pairs and outputs in `design-system.json`
-   ([outputs](spec/outputs.md), [checks](spec/checks.md)), with the licence text in `LICENSES/`,
-   and list own `x-` names with a reason in `extensions.md` ([vocabulary](spec/vocabulary.md)).
-4. Install the pinned Terrazzo into `.ds-tools/` (git-ignored; the only step that needs
-   network), then check and build:
+Agents start with the skill [`adopt-open-conventions`][skill] of handbook-base. Vendor the brand
+release into `external/brand/` and this base's release (the `dist/` of a tag) into
+`external/design-system-base/`, then:
 
 ```sh
+python3 external/design-system-base/tools/ds.py init . --licence LicenseRef-Example-Co \
+  --copyright "2026 Example Co"
 python3 external/design-system-base/tools/ds.py install .
-python3 external/design-system-base/tools/ds.py check .
+python3 external/design-system-base/tools/ds.py check . --json
 python3 external/design-system-base/tools/ds.py build .
 ```
 
-`build` writes `dist/`; an embedded design system (`design/` of a product) is built into the
-product's `dist/design-system/` and reads its embedded brand from the product's `dist/brand/`.
+[skill]: https://github.com/openconventions/handbook-base/tree/main/skills/adopt-open-conventions
+
+`init` writes a design system that checks and builds at once: `design-system.json`, `VERSION`
+0.1.0, a resolver with the sets `brand`, `primitive` and `semantic` and the modifier
+`colorScheme` (`dark` only if the brand has a dark context), semantic tokens read from the brand's
+roles, `extensions.md`, `LICENSES/`, `REUSE.toml` and `.gitignore`. `--licence` and
+`--copyright` are required; it also takes `--name`, `--title`, `--brand` and `--embedded` (in
+`design/` of a product, built into the product's `dist/design-system/` from its `dist/brand/`),
+never replaces a file and refuses a folder that is
+not empty unless `--force` adds the missing files only. A licence text `init` does not ship
+(always for `LicenseRef-…`) is a placeholder that `check` warns about until it is replaced.
+`install` is the only step that needs network.
+
+With `--json`, every command prints one JSON object with its findings (`level`, `where`,
+`message` and a `hint` how to fix it), as the findings schema of handbook-base describes, which
+the release ships in `schemas/handbook-base/v1/`; the exit code is 0 without errors, 1 with
+errors and 2 for a usage error or when the tool could not run
+([reference pipeline](spec/outputs.md#reference-pipeline)).
+
+## Extension points (optional)
+
+Everything beyond the minimal path is optional and goes where the
+[extension points](spec/README.md#extension-points) say:
+
+- the roles of the [vocabulary](spec/vocabulary.md) a design system needs, and own names with
+  `x-`, each listed with a reason in `extensions.md`;
+- further [modes](spec/modes.md): `contrast`, `motion`, `density`, `brand`, `platform` and own
+  modifiers, with own system settings;
+- further [outputs](spec/outputs.md) (`ts`, `catalog`), the contrast level `AAA` and the CSS
+  `prefix`.
 
 A complete example is the fictional Example Co in
 [`tests/fixtures/example-co/`](tests/fixtures/example-co/design-system.json).

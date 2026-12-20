@@ -79,11 +79,23 @@ further up, and refuses a `.ds-tools/` whose package files differ from the base'
 Terrazzo packages have other versions than the pinned ones.
 
 ```sh
+python3 external/design-system-base/tools/ds.py init . --licence LicenseRef-Example-Co \
+  --copyright "2026 Example Co"
 python3 external/design-system-base/tools/ds.py install .
 python3 external/design-system-base/tools/ds.py check .
 python3 external/design-system-base/tools/ds.py build .
 python3 external/design-system-base/tools/ds.py build . --check
 ```
+
+`init` writes a minimal design system with the given `--licence` and `--copyright` on the
+vendored brand release (`--brand`, by default `external/brand/`, or `../dist/brand/` with
+`--embedded`) that `check` and `build` pass at once:
+the configuration, `VERSION`, a resolver with the sets `brand`, `primitive` and `semantic` and
+the modifier `colorScheme`, semantic tokens read from the brand's roles with their contrast
+pairs, `extensions.md`, the licence texts in `LICENSES/` (a placeholder for a text it does not
+ship, which `check` warns about), `REUSE.toml` and `.gitignore`. It never replaces a file and
+refuses a folder that holds more than `external/` (and, embedded, `brand/` and `VERSION`) unless
+`--force` adds the missing files only.
 
 `install` is the only step that needs network. `check` verifies the vendored base against its
 manifest and runs every check of [checks](checks.md); `build` runs them and writes the release
@@ -92,6 +104,15 @@ with `manifest.json` and `SHA256SUMS` into `--out`, by default into `dist/` next
 rebuilds in a temporary folder and fails if that folder differs. `build` replaces only a missing
 or empty folder or an earlier release of the same name, and never one that is, contains or lies
 inside the sources, the brand release or the base.
+
+With `--json`, every command prints exactly one JSON object to stdout, in the findings format
+shared by the Open Conventions tools (`findings.schema.json` of handbook-base, shipped in
+`schemas/handbook-base/v1/` of the release): `tool`, `version` (of the base), `command`, `target`, `ok`
+and `findings`, each with a `level` (`error`, `warning` or `note`), `where`, `message` and, for
+every error an adopter can fix, a `hint`. The exit code is 0 without errors, 1 when errors were
+found and 2 for a usage error or when the tool could not run (no Terrazzo, Node.js or npm, an
+unreadable configuration, a base that differs from its manifest). Without `--json` the findings
+are printed as text to stderr.
 
 ## Profiles
 

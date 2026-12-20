@@ -663,7 +663,7 @@ class Pipeline(unittest.TestCase):
             found = "2.10.0" if package == "@terrazzo/token-tools" else version
             meta.write_text(json.dumps({"name": package, "version": found}))
         checked = self.run_vendored(base, "check", consumer)
-        self.assertEqual(checked.returncode, 1)
+        self.assertEqual(checked.returncode, 2, "the tool cannot run with another Terrazzo")
         self.assertIn("@terrazzo/token-tools is 2.10.0, the base pins 2.11.0", checked.stderr)
         self.assertIn("ds.py install", checked.stderr)
         (tools / "package-lock.json").write_text("{}\n")

@@ -62,9 +62,30 @@ All notable changes to this repository are documented here. The format follows
   product's `dist/design-system/`; `ds.py check` requires an embedded design system in `design/`.
 - `ds.py build` without `--out` builds into `dist/` (separate) or the product's
   `dist/design-system/` (embedded).
+- Adoption by agents: `ds.py init <dir>` writes a minimal design system on the vendored brand
+  release that `check` and `build` pass at once (configuration,
+  `VERSION` 0.1.0, a resolver with the sets `brand`, `primitive` and `semantic` and the modifier
+  `colorScheme`, with `dark` only for a brand with a dark context, semantic tokens read from the
+  brand's roles with their contrast pairs, `extensions.md`, the licence texts in `LICENSES/` with
+  a placeholder for a text it does not ship, `REUSE.toml` with `precedence = "closest"` and the
+  `.gitignore` line for `.ds-tools/`); `--licence` and `--copyright` are required, as in the
+  `init` of the other bases, and `--name`, `--title`, `--brand`, `--embedded` and `--force`
+  (missing files only) optional; it never replaces a file.
+  `check` warns about a licence text that is still the placeholder.
+- `--json` for `init`, `install`, `check` and `build` (also `--check`): one JSON object on stdout
+  in the findings format shared by the Open Conventions tools (level, where, message and a hint
+  for every error an adopter can fix), with exit code 0 without errors, 1 with errors and 2 for a
+  usage error or when the tool could not run; the text output stays as it was. The findings
+  schema of handbook-base is vendored and shipped in `dist/schemas/handbook-base/v1/`; the tests
+  validate the output against it offline.
+- README: the minimal path first, then the optional extension points, with the adoption skill of
+  handbook-base for agents.
 
 ### Changed
 
+- `ds.py` exits with 2, not 1, when it cannot run: Terrazzo missing or of another version,
+  Node.js or npm missing, an unreadable `design-system.json`, a base that differs from its
+  manifest.
 - Configuration schema: `name` is the release name `<owner>/<repository>`; new `title` for the
   display name and `over` for contrast pairs with a translucent background; `fonts` is no longer
   an output to configure, `json/fonts.json` is written whenever the brand ships font files.

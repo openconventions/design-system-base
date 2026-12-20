@@ -5,9 +5,9 @@
     scripts/build --check    rebuild in a temporary folder and compare with dist/
 
 dist/ holds the pipeline (tools/ with the shared release library of handbook-base), the
-vocabulary, the schemas (with the release manifest schema of handbook-base) and the pinned
-Terrazzo packages (package.json, package-lock.json), and the licence texts they use with a
-REUSE.toml, so a vendored release is REUSE-compliant on its own; everything is listed in
+vocabulary, the schemas (with the release manifest and findings schemas of handbook-base) and
+the pinned Terrazzo packages (package.json, package-lock.json), and the licence texts they use
+with a REUSE.toml, so a vendored release is REUSE-compliant on its own; everything is listed in
 manifest.json and SHA256SUMS (spec/releases.md of handbook-base). An existing dist/ is replaced
 only if it is empty or an earlier release of this base.
 """
@@ -31,6 +31,7 @@ FILES = {
     "vocabulary/v1.json": "vocabulary/v1.json",
     "schemas/v1/config.schema.json": "schemas/v1/config.schema.json",
     "schemas/handbook-base/v1/manifest.schema.json": "external/handbook-base/schemas/v1/manifest.schema.json",
+    "schemas/handbook-base/v1/findings.schema.json": "external/handbook-base/schemas/v1/findings.schema.json",
     "package.json": "package.json",
     "package-lock.json": "package-lock.json",
     "LICENSES/Apache-2.0.txt": "LICENSES/Apache-2.0.txt",

@@ -1,0 +1,321 @@
+"""Tests of the adoption layer of tools/ds.py: `init`, `--json` findings and the exit codes."""
+
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+from test_ds import FIXTURE, ROOT, ds, edit, rerelease, reuse_lint, run
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import validate_examples  # noqa: E402
+
+# The findings format of handbook-base (vendored in external/handbook-base/schemas/v1/), resolved
+# by its $id through the offline registry of validate_examples.
+FINDINGS_ID = "https://openconventions.github.io/handbook-base/schemas/v1/findings.schema.json"
+FINDINGS = Draft202012Validator({"$ref": FINDINGS_ID}, registry=validate_examples.load_schemas()[1])
+LICENCE = ["--licence", "LicenseRef-Example-Co", "--copyright", "2026 Example Co"]
+
+
+def findings(*args):
+    """Runs ds.main with --json; returns (exit code, the one JSON object on stdout)."""
+    code, out, err = run(*args, "--json")
+    try:
+        data = json.loads(out)
+    except ValueError as error:
+        raise AssertionError(f"stdout is not one JSON object ({error}): {out!r} {err!r}")
+    errors = sorted(e.message for e in FINDINGS.iter_errors(data))
+    assert not errors, errors
+    assert data["ok"] == (code == 0), (code, data)
+    assert data["ok"] == (not any(f["level"] == "error" for f in data["findings"])), data
+    return code, data
+
+
+def errors_of(data):
+    return [f for f in data["findings"] if f["level"] == "error"]
+
+
+class Adoption(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def separate(self, name="ds"):
+        """A new repository with the Example Co brand release vendored in external/brand/."""
+        ds_dir = self.root / name
+        shutil.copytree(FIXTURE / "external" / "brand", ds_dir / "external" / "brand")
+        return ds_dir
+
+    def initialised(self):
+        ds_dir = self.separate()
+        code, _, err = run("init", ds_dir, *LICENCE)
+        self.assertEqual(code, 0, err)
+        return ds_dir
+
+    # init
+
+    def test_init_writes_a_design_system_that_checks_and_builds(self):
+        ds_dir = self.separate()
+        code, out, err = run("init", ds_dir, *LICENCE)
+        self.assertEqual(code, 0, err)
+        self.assertIn("wrote 12 file(s)", out)
+        self.assertIn("note: LICENSES/LicenseRef-Example-Co.txt: is a placeholder", err)
+        config = json.loads((ds_dir / ds.CONFIG).read_text())
+        self.assertEqual({k: config[k] for k in ("name", "title", "profile", "brand", "resolver")},
+                         {"name": "example-co/design-system", "title": "Example Co design system",
+                          "profile": "separate", "brand": "external/brand/",
+                          "resolver": "src/example.resolver.json"})
+        self.assertEqual(config["outputs"], ["json", "contrast", "css"])
+        self.assertEqual((ds_dir / "VERSION").read_text(), "0.1.0\n")
+        resolver = json.loads((ds_dir / "src" / "example.resolver.json").read_text())
+        self.assertEqual(list(resolver["sets"]), ["brand", "primitive", "semantic"])
+        self.assertEqual(resolver["modifiers"]["colorScheme"]["contexts"],
+                         {"light": [], "dark": [{"$ref": "modes/dark.json"}]})
+        self.assertIn(".ds-tools/", (ds_dir / ".gitignore").read_text().splitlines())
+        reuse = (ds_dir / "REUSE.toml").read_text()
+        self.assertIn('path = "**"\nprecedence = "closest"\n', reuse)
+        self.assertIn(ds.PLACEHOLDER, (ds_dir / "LICENSES" / "LicenseRef-Example-Co.txt").read_text())
+        for text in ("LicenseRef-Example-Co-Brand.txt", "LicenseRef-Example-Font.txt"):
+            self.assertTrue((ds_dir / "LICENSES" / text).is_file(), "the brand's licence texts")
+        self.assertEqual(ds.read_extensions(ds_dir), ({}, []))
+        code, data = findings("check", ds_dir)
+        self.assertEqual(code, 0, data)
+        self.assertEqual([(f["level"], f["where"]) for f in data["findings"]],
+                         [("warning", "LICENSES/LicenseRef-Example-Co.txt")])
+        code, out, err = run("check", ds_dir)
+        self.assertIn("2 permutation(s), 6 contrast pair(s): ok", out)
+        self.assertIn("warning: LICENSES/LicenseRef-Example-Co.txt: still holds the placeholder", err)
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(ds.oc_release.verify(ds_dir / "dist"), [])
+        code, data = findings("build", ds_dir, "--check")
+        self.assertEqual(code, 0, data)
+        self.assertTrue((ds_dir / "dist" / "css" / "tokens.css").is_file())
+        self.assertEqual(reuse_lint(ds_dir), "")
+
+    def test_init_an_embedded_design_system(self):
+        product = self.root / "product"
+        shutil.copytree(FIXTURE / "external" / "brand", product / "dist" / "brand")
+        design = product / "design"
+        (design / "brand").mkdir(parents=True)  # the embedded brand's sources stay
+        (design / "VERSION").write_text("2.0.0\n")  # shared with the embedded brand: kept
+        code, out, err = run("init", design, "--embedded", "--name", "example-co/shop",
+                             "--title", "Example Shop design system", *LICENCE)
+        self.assertEqual(code, 0, err)
+        self.assertEqual((design / "VERSION").read_text(), "2.0.0\n")
+        config = json.loads((design / ds.CONFIG).read_text())
+        self.assertEqual((config["profile"], config["brand"], config["resolver"], config["name"]),
+                         ("embedded", "../dist/brand/", "example.resolver.json", "example-co/shop"))
+        self.assertTrue((design / "tokens.json").is_file())
+        self.assertTrue((product / "LICENSES" / "LicenseRef-Example-Co.txt").is_file())
+        self.assertFalse((design / "LICENSES").exists())
+        reuse = (design / "REUSE.toml").read_text()
+        self.assertIn('"tokens.json"', reuse)
+        self.assertNotIn('"**"', reuse, "the embedded brand in design/brand/ keeps its own rights")
+        code, out, err = run("build", design)
+        self.assertEqual(code, 0, err)
+        manifest = json.loads((product / "dist" / "design-system" / "manifest.json").read_text())
+        self.assertEqual((manifest["name"], manifest["version"]), ("example-co/shop", "2.0.0"))
+        self.assertEqual(run("build", design, "--check")[0], 0)
+        code, data = findings("init", product, "--embedded", *LICENCE)
+        self.assertEqual(code, 2, "an embedded design system lives in design/")
+        self.assertIn(str(design), data["findings"][0]["message"])
+
+    def test_init_without_a_dark_brand_context_has_light_only(self):
+        ds_dir = self.separate()
+        brand = ds_dir / "external" / "brand"
+        tokens = brand / "tokens" / "tokens.json"
+        edit(tokens, lambda t: (t["color"]["context"].pop("dark"), t["color"]["role"].pop("dark")))
+        rerelease(brand, lambda m: None)
+        code, _, err = run("init", ds_dir, *LICENCE)
+        self.assertEqual(code, 0, err)
+        resolver = json.loads((ds_dir / "src" / "example.resolver.json").read_text())
+        self.assertEqual(resolver["modifiers"]["colorScheme"]["contexts"], {"light": []})
+        self.assertFalse((ds_dir / "src" / "modes").exists())
+        code, out, err = run("check", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("1 permutation(s)", out)
+        self.assertEqual(run("build", ds_dir)[0], 0)
+
+    def test_init_copies_a_known_licence_text_and_never_overwrites(self):
+        ds_dir = self.separate()
+        apache = ["--licence", "Apache-2.0", "--copyright", "2026 Example Co"]
+        code, data = findings("init", ds_dir, *apache)
+        self.assertEqual(code, 0, data)
+        self.assertEqual((ds_dir / "LICENSES" / "Apache-2.0.txt").read_bytes(),
+                         (ROOT / "LICENSES" / "Apache-2.0.txt").read_bytes())
+        self.assertEqual(json.loads((ds_dir / ds.CONFIG).read_text())["copyright"],
+                         "2026 Example Co")
+        semantic = ds_dir / "src" / "semantic.json"
+        semantic.write_text("{}\n")
+        (ds_dir / "VERSION").unlink()
+        code, data = findings("init", ds_dir, *apache)
+        self.assertEqual(code, 1)
+        self.assertIn("is not empty", errors_of(data)[0]["message"])
+        self.assertIn("--force", errors_of(data)[0]["hint"])
+        code, out, err = run("init", ds_dir, *apache, "--force")
+        self.assertEqual(code, 0, err)
+        self.assertIn("wrote 1 file(s), kept", out)
+        self.assertEqual(semantic.read_text(), "{}\n", "an existing file is kept")
+        self.assertEqual((ds_dir / "VERSION").read_text(), "0.1.0\n", "a missing file is added")
+        # An existing .gitignore gets the line once.
+        other = self.separate("other")
+        (other / ".gitignore").write_text("node_modules/")
+        self.assertEqual(run("init", other, "--licence", "MIT", "--copyright", "2026 Example Co",
+                             "--force")[0], 0)
+        self.assertEqual((other / ".gitignore").read_text(), "node_modules/\n.ds-tools/\n")
+        self.assertIn("reuse download MIT", (other / "LICENSES" / "MIT.txt").read_text())
+
+    def test_init_usage_errors(self):
+        ds_dir = self.root / "empty"
+        code, data = findings("init", ds_dir, *LICENCE)
+        self.assertEqual(code, 2, "no brand release to build on")
+        self.assertIn("external/brand/", errors_of(data)[0]["hint"])
+        self.assertFalse(ds_dir.exists(), "nothing is written")
+        code, data = findings("init", self.separate(), "--copyright", "2026 Example Co")
+        self.assertEqual(code, 2, "--licence is required")
+        self.assertIn("--licence", errors_of(data)[0]["message"])
+        code, data = findings("init", self.separate("holder"), "--licence", "MIT")
+        self.assertEqual(code, 2, "--copyright is required: the holder is the owner's fact")
+        self.assertIn("--copyright", errors_of(data)[0]["message"])
+        self.assertFalse((self.root / "holder" / ds.CONFIG).exists())
+        code, data = findings("init", self.separate("bad"), "--licence", "MIT OR Apache-2.0",
+                              "--copyright", "2026 Example Co")
+        self.assertEqual(code, 2)
+        code, data = findings("init", self.separate("blank"), "--licence", "MIT",
+                              "--copyright", " ")
+        self.assertEqual(code, 2, "a blank copyright")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exit:
+            ds.main(["init", str(self.separate("text"))])
+        self.assertEqual(exit.exception.code, 2, "argparse's usage error in the text output")
+        brand = self.separate("broken") / "external" / "brand"
+        (brand / "RIGHTS.md").write_text("edited\n")
+        code, data = findings("init", brand.parent.parent, *LICENCE)
+        self.assertEqual(code, 1)
+        self.assertIn("vendor the brand release again", errors_of(data)[0]["hint"])
+
+    # findings and exit codes
+
+    def test_findings_name_how_to_fix_every_error(self):
+        ds_dir = self.initialised()
+        semantic = ds_dir / "src" / "semantic.json"
+        grey = {"colorSpace": "srgb", "components": [0.6, 0.6, 0.6], "hex": "#999999"}
+        edit(semantic, lambda d: (
+            d["content"].update({"x-note": {"$value": grey}, "muted": {"$value": grey}}),
+            d.update(error={"$type": "color", "default": {"$value": grey}})))
+        edit(ds_dir / ds.CONFIG, lambda c: c["contrast"]["pairs"].append(
+            {"foreground": "content.muted", "background": "surface.default"}))
+        code, data = findings("check", ds_dir)
+        self.assertEqual(code, 1)
+        errors = errors_of(data)
+        self.assertTrue(errors)
+        self.assertEqual([f for f in errors if not f.get("hint")], [], "every error has a hint")
+        by_where = {f["where"]: f for f in errors}
+        miss = by_where["content.muted on surface.default [colorScheme=light]"]
+        self.assertEqual(miss["message"], "2.84 : 1 is below 4.5 : 1 (text)")
+        self.assertIn("change content.muted or surface.default in [colorScheme=light]", miss["hint"])
+        self.assertIn("reaches 4.5 : 1", miss["hint"])
+        self.assertIn("it has 2.84 : 1", miss["hint"])
+        self.assertIn("add `- x-note: <why the vocabulary does not cover it>` to extensions.md",
+                      by_where["content.x-note"]["hint"])
+        self.assertIn("rename error.default", by_where["error.default"]["hint"])
+        # The text output stays as it was.
+        code, _, err = run("check", ds_dir)
+        self.assertIn("contrast: content.muted on surface.default [colorScheme=light]: 2.84 : 1 "
+                      "is below 4.5 : 1 (text)", err)
+        self.assertNotIn("hint", err)
+
+    def test_configuration_errors_name_the_field(self):
+        ds_dir = self.initialised()
+        edit(ds_dir / ds.CONFIG, lambda c: (c.pop("copyright"), c.update(licence="MIT OR X",
+                                                                         outputs=["json"])))
+        code, data = findings("check", ds_dir)
+        self.assertEqual(code, 1)
+        hints = {f["where"]: f["hint"] for f in errors_of(data)}
+        self.assertIn("set copyright", hints["design-system.json"])
+        self.assertIn("set licence", hints["design-system.json#/licence"])
+        self.assertIn("css or ts", hints["design-system.json#/outputs"])
+        (ds_dir / "VERSION").write_text("1.0\n")
+        edit(ds_dir / ds.CONFIG, lambda c: c.update(copyright="2026 Example Co", licence="MIT",
+                                                   outputs=["json", "contrast", "css"]))
+        code, data = findings("check", ds_dir)
+        self.assertIn("reuse download MIT", errors_of(data)[0]["hint"])
+        shutil.copyfile(ROOT / "LICENSES" / "Apache-2.0.txt", ds_dir / "LICENSES" / "MIT.txt")
+        code, data = findings("check", ds_dir)
+        self.assertEqual(errors_of(data)[0]["where"], "VERSION")
+        self.assertIn("0.1.0", errors_of(data)[0]["hint"])
+        (ds_dir / ds.CONFIG).write_text("{")
+        code, data = findings("build", ds_dir)
+        self.assertEqual(code, 1, "invalid JSON is an error the adopter fixes")
+        self.assertIn("JSON syntax", errors_of(data)[0]["hint"])
+
+    def test_install_with_json_keeps_npm_off_stdout(self):
+        bin_dir = self.root / "fake-bin"
+        bin_dir.mkdir()
+        npm = bin_dir / "npm"  # prints like npm and fails, offline
+        npm.write_text(f"#!{sys.executable}\nimport sys\nprint('added 0 packages')\n"
+                       "print('npm error network', file=sys.stderr)\nsys.exit(1)\n")
+        npm.chmod(0o755)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = f"{bin_dir}{os.pathsep}{path}"
+        try:
+            code, data = findings("install", self.root / "ds")
+        finally:
+            os.environ["PATH"] = path
+        self.assertEqual(code, 2, "npm failed: the tool could not run")
+        self.assertIn("npm error network", errors_of(data)[0]["message"])
+        self.assertIn("network", errors_of(data)[0]["hint"])
+
+    def test_exit_codes(self):
+        code, data = findings("check", FIXTURE)
+        self.assertEqual((code, data["command"], data["target"], data["findings"]),
+                         (0, "check", str(FIXTURE), []))
+        self.assertEqual((data["tool"], data["version"]), ("ds.py", ds.base_version()))
+        code, data = findings("check", self.root / "nowhere")
+        self.assertEqual(code, 2, "no design-system.json: the tool could not run")
+        self.assertIn("ds.py init", data["findings"][0]["hint"])
+        code, data = findings("bogus")
+        self.assertEqual((code, data["command"]), (2, ""))
+        code, data = findings("build", FIXTURE, "--unknown")
+        self.assertEqual((code, data["command"]), (2, "build"))
+        # A design system without Terrazzo: `install` is the hint, exit code 2.
+        consumer = self.initialised()
+        base = consumer / "external" / "design-system-base"
+        loader = importlib.machinery.SourceFileLoader("build", str(ROOT / "scripts" / "build"))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("build", loader))
+        loader.exec_module(module)
+        module.build(base)
+        self.assertEqual((base / "schemas" / "handbook-base" / "v1" / "findings.schema.json")
+                         .read_bytes(), (ROOT / "external" / "handbook-base" / "schemas" / "v1" /
+                                         "findings.schema.json").read_bytes(),
+                         "the release ships the findings schema next to the manifest schema")
+        checked = subprocess.run([sys.executable, base / "tools" / "ds.py", "check", consumer,
+                                  "--json"], capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 2, checked.stderr)
+        data = json.loads(checked.stdout)
+        self.assertEqual(sorted(e.message for e in FINDINGS.iter_errors(data)), [])
+        self.assertEqual(errors_of(data)[0]["where"], ".ds-tools")
+        self.assertIn("ds.py install", errors_of(data)[0]["hint"])
+        # init copies the licence texts of a base vendored in the repository.
+        fresh = self.separate("with-base")
+        module.build(fresh / "external" / "design-system-base")
+        written = subprocess.run([sys.executable, fresh / "external" / "design-system-base" /
+                                  "tools" / "ds.py", "init", fresh, *LICENCE],
+                                 capture_output=True, text=True)
+        self.assertEqual(written.returncode, 0, written.stderr)
+        self.assertTrue((fresh / "LICENSES" / "CC-BY-4.0.txt").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
