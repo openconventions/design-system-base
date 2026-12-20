@@ -4,13 +4,13 @@ Version 0.1.0 (draft). This specification defines a design system that sits betw
 the products that use it: semantic tokens with one vocabulary, modes, generated outputs for every
 platform, base styles and interaction contracts.
 
-The conformance language of the [handbook specification][handbook-spec] applies: BCP 14 key words
+The conformance language of the [shared specification][common-spec] applies: BCP 14 key words
 in capitals are normative. Terms such as placement, mode, modifier, context, permutation, surface,
 variant and UI component have one meaning across Open Conventions, defined in the
 [glossary][glossary].
 
-[handbook-spec]: https://github.com/openconventions/handbook-base/blob/main/spec/README.md
-[glossary]: https://github.com/openconventions/handbook-base/blob/main/spec/glossary.md
+[common-spec]: common/README.md
+[glossary]: common/glossary.md
 
 ## Principles
 
@@ -41,7 +41,7 @@ schemas in [`schemas/v1/`](../schemas/v1/).
 ## Extension points
 
 A design system specialises this base with the six steps of the
-[extension model][extension-model] of the handbook base:
+[extension model][extension-model] of common:
 
 | Step | In a design system |
 | --- | --- |
@@ -68,4 +68,4 @@ Deliberately not extensible, because no plausible use needs it yet:
 - **A design system built on another one** (a group and its members), like a child brand: possible
   later, not needed now.
 
-[extension-model]: https://github.com/openconventions/handbook-base/blob/main/spec/extension-model.md
+[extension-model]: common/extension-model.md

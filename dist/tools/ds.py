@@ -8,7 +8,7 @@
     python3 tools/ds.py build <ds-dir> [--out <dist>] [--check] [--since <previous dist>]
 
 Every command takes `--json` and prints its findings and exit code as spec/tooling.md of
-handbook-base describes.
+common describes.
 
 `init` writes a minimal design system on the vendored brand release that `check` and `build` pass
 at once, and never replaces a file. `install` copies the base's package.json and
@@ -46,7 +46,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 BASE = TOOLS.parent
 sys.dont_write_bytecode = True  # a vendored base must stay identical to its manifest
-sys.path[:0] = [str(TOOLS), str(BASE / "external" / "handbook-base" / "tools")]
+sys.path[:0] = [str(TOOLS), str(BASE / "external" / "common" / "tools")]
 import oc_release  # noqa: E402
 
 try:
@@ -59,10 +59,10 @@ EXTENSIONS = "extensions.md"  # own names with a reason, next to design-system.j
 EMBEDDED_DIR = "design"  # the folder of an embedded design system inside its product
 STANDARD = "openconventions/design-system-base"
 DS_TOOLS = ".ds-tools"  # the Terrazzo installation of a design system (`install`), git-ignored
-# The release manifest schema of handbook-base: in dist/ of this base, else vendored in the repo.
+# The release manifest schema of common: in dist/ of this base, else vendored in the repo.
 MANIFEST_SCHEMAS = [
-    BASE / "schemas" / "handbook-base" / "v1" / "manifest.schema.json",
-    BASE / "external" / "handbook-base" / "schemas" / "v1" / "manifest.schema.json",
+    BASE / "schemas" / "common" / "v1" / "manifest.schema.json",
+    BASE / "external" / "common" / "schemas" / "v1" / "manifest.schema.json",
 ]
 SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?")
 SEGMENT = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -114,7 +114,7 @@ def shown(path):
 
 class Finding(str):
     """One finding, `<where>: <message>` as a string, with where, message, hint and level (the
-    findings format of spec/tooling.md of handbook-base). A path as `where` is shown relative to
+    findings format of spec/tooling.md of common). A path as `where` is shown relative to
     the target folder where possible."""
 
     def __new__(cls, where, message, hint=None, level="error"):
@@ -918,7 +918,7 @@ def scale_problems(resolved):
 
 
 def manifest_problems(manifest):
-    """Problems of a manifest against the release manifest schema of handbook-base."""
+    """Problems of a manifest against the release manifest schema of common."""
     schema = read_json(next(p for p in MANIFEST_SCHEMAS if p.is_file()))
     return [
         f"{oc_release.MANIFEST}: {'/'.join(map(str, e.absolute_path)) or '(root)'}: {e.message}"
@@ -1646,7 +1646,7 @@ CHANGELOG = "CHANGELOG.md"  # Keep a Changelog 1.1.0, next to VERSION
 
 def changelog_entry(ds_dir, version):
     """The section of `version` in CHANGELOG.md next to VERSION (spec/releases.md of
-    handbook-base: the release notes of a version are its section of the changelog)."""
+    common: the release notes of a version are its section of the changelog)."""
     path = ds_dir / CHANGELOG
     if not path.is_file():
         raise Failure([Finding(CHANGELOG, f"no {CHANGELOG} next to VERSION", f"add {CHANGELOG} "

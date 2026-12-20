@@ -63,4 +63,4 @@ The release notes of a version are its section in `CHANGELOG.md` ([Keep a Change
 1.1.0](https://keepachangelog.com/en/1.1.0/)); a major version MUST have a section `Migration`
 that says what products change ([releases][releases]).
 
-[releases]: https://github.com/openconventions/handbook-base/blob/main/spec/releases.md#changelog
+[releases]: common/releases.md#changelog

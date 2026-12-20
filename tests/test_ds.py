@@ -954,8 +954,12 @@ class Pipeline(unittest.TestCase):
                              (ROOT / "LICENSES" / f"{licence}.txt").read_bytes())
         self.assertIn('path = ["vocabulary/**", "spec/**", "CHANGELOG.md"]', (base / "REUSE.toml").read_text())
         # The release carries its documentation: version, changelog and specification.
+        # The links into external/common/spec/ of the repository go to spec/common/ of the release.
         for name in ("VERSION", "CHANGELOG.md", "spec/README.md", "spec/vocabulary.md"):
-            self.assertEqual((base / name).read_bytes(), (ROOT / name).read_bytes(), name)
+            source = (ROOT / name).read_bytes().replace(b"../external/common/spec/", b"common/")
+            self.assertEqual((base / name).read_bytes(), source, name)
+        for name in ("spec/common/releases.md", "spec/common/tooling.md"):
+            self.assertIn(b"> Copy of `spec/", (base / name).read_bytes(), name)
         self.assertEqual(ds.oc_release.verify(base), [])
         self.assertEqual(reuse_lint(base), "")
 

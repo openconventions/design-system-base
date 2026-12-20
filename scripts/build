@@ -4,12 +4,13 @@
     scripts/build            write dist/
     scripts/build --check    rebuild in a temporary folder and compare with dist/
 
-dist/ holds the pipeline (tools/ with the shared release library of handbook-base), the
-vocabulary, the schemas (with the release manifest and findings schemas of handbook-base), the
+dist/ holds the pipeline (tools/ with the shared release library of common), the
+vocabulary, the schemas (with the release manifest and findings schemas of common), the
 pinned Terrazzo packages (package.json, package-lock.json), its documentation (VERSION,
-CHANGELOG.md and the specification in spec/) and the licence texts they use
+CHANGELOG.md, the specification in spec/ and that of common in spec/common/) and the licence
+texts they use
 with a REUSE.toml, so a vendored release is REUSE-compliant on its own; everything is listed in
-manifest.json and SHA256SUMS (spec/releases.md of handbook-base). An existing dist/ is replaced
+manifest.json and SHA256SUMS (spec/releases.md of common). An existing dist/ is replaced
 only if it is empty or an earlier release of this base.
 """
 
@@ -28,16 +29,20 @@ NAME = "openconventions/design-system-base"
 FILES = {
     "tools/ds.py": "tools/ds.py",
     "tools/terrazzo.mjs": "tools/terrazzo.mjs",
-    "tools/oc_release.py": "external/handbook-base/tools/oc_release.py",
+    "tools/oc_release.py": "external/common/tools/oc_release.py",
     "vocabulary/v1.json": "vocabulary/v1.json",
     "schemas/v1/config.schema.json": "schemas/v1/config.schema.json",
-    "schemas/handbook-base/v1/manifest.schema.json": "external/handbook-base/schemas/v1/manifest.schema.json",
-    "schemas/handbook-base/v1/findings.schema.json": "external/handbook-base/schemas/v1/findings.schema.json",
+    "schemas/common/v1/manifest.schema.json": "external/common/schemas/v1/manifest.schema.json",
+    "schemas/common/v1/findings.schema.json": "external/common/schemas/v1/findings.schema.json",
     "package.json": "package.json",
     "package-lock.json": "package-lock.json",
     "VERSION": "VERSION",
     "CHANGELOG.md": "CHANGELOG.md",
     **{f"spec/{p.name}": f"spec/{p.name}" for p in sorted((ROOT / "spec").glob("*.md"))},
+    # The specification of common, in the version of the shipped oc_release.py and schemas, so that
+    # hints and the specification point into the release (shipped_spec).
+    **{f"spec/common/{p.name}": f"external/common/spec/{p.name}"
+       for p in sorted((ROOT / "external/common/spec").glob("*.md"))},
     "LICENSES/Apache-2.0.txt": "LICENSES/Apache-2.0.txt",
     "LICENSES/CC-BY-4.0.txt": "LICENSES/CC-BY-4.0.txt",
 }
@@ -60,11 +65,32 @@ SPDX-License-Identifier = "CC-BY-4.0"
 EXECUTABLE = ["tools/ds.py"]
 
 
+def shipped_spec(rel, data):
+    """The text of a specification file as the release ships it: the copies of the specification of
+    common in spec/common/ say what they are and link the schemas of common in schemas/common/v1/;
+    links of spec/ into external/common/spec/ of this repository go to spec/common/."""
+    if rel.startswith("spec/common/"):
+        version = (ROOT / "external/common/VERSION").read_text(encoding="utf-8").strip()
+        title, _, rest = data.decode("utf-8").partition("\n")
+        rest = rest.replace("[`schemas/v1/`](../schemas/v1/)", "[`schemas/common/v1/`](../../schemas/common/v1/)")
+        rest = rest.replace("](../schemas/v1/", "](../../schemas/common/v1/")
+        note = (f"\n> Copy of `spec/{Path(rel).name}` of the release openconventions/common {version}, "
+                "shipped with this release; do not edit it. The source is the repository "
+                "openconventions/common.\n")
+        return f"{title}\n{note}{rest}".encode("utf-8")
+    if rel.startswith("spec/"):
+        return data.replace(b"../external/common/spec/", b"common/")
+    return data
+
+
 def build(dist):
     for target, source in FILES.items():
         path = dist / target
         path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / source, path)
+        if target.startswith("spec/"):
+            path.write_bytes(shipped_spec(target, (ROOT / source).read_bytes()))
+        else:
+            shutil.copyfile(ROOT / source, path)
         path.chmod(0o755 if target in EXECUTABLE else 0o644)
     (dist / "REUSE.toml").write_text(REUSE_TOML, encoding="utf-8", newline="\n")
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()

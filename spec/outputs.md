@@ -1,9 +1,9 @@
 # Outputs
 
-A design-system release follows the [release contract][releases] of the handbook base. Its outputs
+A design-system release follows the [release contract][releases] of common. Its outputs
 live in `dist/<platform>/` and are listed in the manifest.
 
-[releases]: https://github.com/openconventions/handbook-base/blob/main/spec/releases.md
+[releases]: ../external/common/spec/releases.md
 [reuse]: https://reuse.software/spec-3.3/
 
 | Output | Level | Content |
@@ -115,11 +115,11 @@ sources, the brand release or the base.
 Every command prints its findings as text lines for people (`<level>: <where>: <message>` and an
 indented `hint:`), or with `--json` as one JSON object, with the exit codes of the shared
 [tooling contract][tooling]; the release ships the findings schema in
-`schemas/handbook-base/v1/`. Files are written with LF line endings and the output is UTF-8 on
+`schemas/common/v1/`. Files are written with LF line endings and the output is UTF-8 on
 every platform; `ds.py` finds `npm` and `node` on `PATH` (also `npm.cmd` on Windows) and passes
 file URLs to Terrazzo.
 
-[tooling]: https://github.com/openconventions/handbook-base/blob/main/spec/tooling.md
+[tooling]: ../external/common/spec/tooling.md
 
 ## Placement
 

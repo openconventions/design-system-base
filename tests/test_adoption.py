@@ -20,9 +20,9 @@ from test_ds import FIXTURE, ROOT, ds, edit, rerelease, reuse_lint, run
 sys.path.insert(0, str(ROOT / "scripts"))
 import validate_examples  # noqa: E402
 
-# The findings format of handbook-base (vendored in external/handbook-base/schemas/v1/), resolved
-# by its $id through the offline registry of validate_examples.
-FINDINGS_ID = "https://openconventions.github.io/handbook-base/schemas/v1/findings.schema.json"
+# The findings format of common (vendored in external/common/schemas/v1/), resolved by its $id
+# through the offline registry of validate_examples.
+FINDINGS_ID = "https://openconventions.github.io/common/schemas/v1/findings.schema.json"
 FINDINGS = Draft202012Validator({"$ref": FINDINGS_ID}, registry=validate_examples.load_schemas()[1])
 LICENCE = ["--licence", "LicenseRef-Example-Co", "--copyright", "2026 Example Co"]
 
@@ -331,8 +331,8 @@ class Adoption(unittest.TestCase):
         module = importlib.util.module_from_spec(importlib.util.spec_from_loader("build", loader))
         loader.exec_module(module)
         module.build(base)
-        self.assertEqual((base / "schemas" / "handbook-base" / "v1" / "findings.schema.json")
-                         .read_bytes(), (ROOT / "external" / "handbook-base" / "schemas" / "v1" /
+        self.assertEqual((base / "schemas" / "common" / "v1" / "findings.schema.json")
+                         .read_bytes(), (ROOT / "external" / "common" / "schemas" / "v1" /
                                          "findings.schema.json").read_bytes(),
                          "the release ships the findings schema next to the manifest schema")
         checked = subprocess.run([sys.executable, base / "tools" / "ds.py", "check", consumer,

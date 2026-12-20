@@ -130,3 +130,20 @@ All notable changes to this repository are documented here. The format follows
   colours; `json/fonts.json` comes from the brand manifest's `fonts`, with `css/fonts.css` and
   `brand/RIGHTS.md` beside it; `VERSION` lives next to `design-system.json`; the reference
   pipeline is described.
+- The shared parts come from the repository `common` (decision 0026 of the project handbook) instead
+  of copies of handbook-base: its release is vendored with vendir into `external/common/`
+  (`vendir.yml`, `vendir.lock.yml`; a directory source `../common/dist` until common is published),
+  replacing `external/handbook-base/` with `VENDORED` and `SHA256SUMS`, and `scripts/check-local`
+  verifies it against its manifest and against `../common/dist`. `ds.py`, `scripts/build` and the
+  tests take `oc_release.py` and the manifest and findings schemas from there; the release ships
+  them as `tools/oc_release.py` and in `schemas/common/v1/` (before: `schemas/handbook-base/v1/`),
+  and the specification of common in `spec/common/`, whose links to the schemas go to
+  `schemas/common/v1/`. Links to the release contract, the tooling contract, the extension model,
+  the glossary and the conformance language point to common. The root `REUSE.toml` uses
+  `precedence = "closest"`, so the `REUSE.toml` of the vendored release stays in charge of its
+  files.
+  The dev shell has vendir. Each copy in `spec/common/` of the release starts with a note that it is
+  a copy of common in its version, and the specification of the release links the documents of
+  common there (`external/common/spec/` in this repository, rewritten by `scripts/build`). The
+  comparison of `external/common/` with `../common/dist` runs only while `vendir.yml` names that
+  directory.

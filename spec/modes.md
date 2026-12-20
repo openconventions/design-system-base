@@ -15,7 +15,7 @@ The terms follow the DTCG resolver module and the [glossary][glossary]:
 Modes MUST be modelled as modifiers of a [DTCG resolver][resolver] file
 (`<name>.resolver.json`); every modifier MUST name a `default` context.
 
-[glossary]: https://github.com/openconventions/handbook-base/blob/main/spec/glossary.md
+[glossary]: ../external/common/spec/glossary.md
 
 [resolver]: https://www.designtokens.org/tr/2025.10/resolver/
 

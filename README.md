@@ -68,8 +68,8 @@ Terms such as placement, mode, modifier, context and permutation are defined in 
 [glossary][glossary].
 
 [skill]: https://github.com/openconventions/handbook-base/tree/main/skills/adopt-open-conventions
-[tooling]: https://github.com/openconventions/handbook-base/blob/main/spec/tooling.md
-[glossary]: https://github.com/openconventions/handbook-base/blob/main/spec/glossary.md
+[tooling]: https://github.com/openconventions/common/blob/main/spec/tooling.md
+[glossary]: https://github.com/openconventions/common/blob/main/spec/glossary.md
 
 ## Extension points (optional)
 
@@ -95,13 +95,23 @@ Terrazzo once (`npm ci --ignore-scripts`, the only step that needs network), run
 `tests/` and checks that `dist/` is fresh. `scripts/build` rebuilds `dist/`, the release that
 design systems vendor, with `VERSION`, `CHANGELOG.md` and `spec/`.
 
+The release library `oc_release.py`, the manifest and findings schemas and the specifications shared
+by every base live in [common](https://github.com/openconventions/common). This repository vendors
+its release with vendir into `external/common/` (`vendir sync`), and `scripts/check` verifies it
+against its manifest and, while `vendir.yml` names the directory `../common/dist`, against that
+folder; the comparison ends when the source becomes a git tag. Until common is published,
+`vendir.yml` names the directory `../common/dist`; after its first release the source becomes a
+`git` source pinned to a tag `vX.Y.Z`. Every release of design-system-base ships
+`tools/oc_release.py`, the schemas of common in `schemas/common/v1/` and its specification in
+`spec/common/`, so a vendored design-system-base needs nothing else.
+
 ## Documentation
 
 | I want to … | Read |
 | --- | --- |
 | know what a design system must define | [spec/contents.md](spec/contents.md) |
 | name a token or add an own role | [spec/vocabulary.md](spec/vocabulary.md) |
-| know where a design system can extend this base | [spec/README.md](spec/README.md#extension-points), the [extension model](https://github.com/openconventions/handbook-base/blob/main/spec/extension-model.md) |
+| know where a design system can extend this base | [spec/README.md](spec/README.md#extension-points), the [extension model](https://github.com/openconventions/common/blob/main/spec/extension-model.md) |
 | add light, dark, high contrast or a tenant accent | [spec/modes.md](spec/modes.md) |
 | know which files products get | [spec/outputs.md](spec/outputs.md) |
 | know what the checks and version numbers mean | [spec/checks.md](spec/checks.md) |
