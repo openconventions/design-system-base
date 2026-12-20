@@ -75,56 +75,17 @@ read variables. Platform differences go through the `platform` modifier, not thr
 
 ## Reference pipeline
 
-The base release ships `tools/ds.py` (Python 3.11 or later with `jsonschema` 4.18 or later) and
-pins Terrazzo in `package.json` and `package-lock.json`, which needs Node.js 20.12 or later.
-`ds.py install` copies those two files into `.ds-tools/` of the design system and runs
-`npm ci --ignore-scripts` there, so neither the vendored base nor a product's own `package.json`
-is touched. `.ds-tools/` is git-ignored (`install` writes
-a `.gitignore` into it). `ds.py` uses the Terrazzo next to the base or in `.ds-tools/`, never one
-further up, and refuses a `.ds-tools/` whose package files differ from the base's or whose
-Terrazzo packages have other versions than the pinned ones.
+A tool for design systems offers the commands of the shared [tooling contract][tooling]: `init`
+writes a design system on a vendored brand release that `check` and `build` pass at once, `check`
+verifies the vendored base against its manifest and runs every check of [checks](checks.md), and
+`build` runs them and writes the release with `manifest.json` and `SHA256SUMS`, by default into
+`dist/` next to `design-system.json` (separate) or `dist/design-system/` of the product
+(embedded). A build never replaces a folder that is, contains or lies inside the sources, the brand
+release or the base.
 
-```sh
-python3 external/design-system-base/tools/ds.py init . --licence LicenseRef-Example-Co \
-  --copyright "2026 Example Co"
-python3 external/design-system-base/tools/ds.py install .
-python3 external/design-system-base/tools/ds.py check .
-python3 external/design-system-base/tools/ds.py build .
-python3 external/design-system-base/tools/ds.py build . --check
-python3 external/design-system-base/tools/ds.py build . --since ../previous-dist
-python3 external/design-system-base/tools/ds.py build . --since names.json
-```
-
-`init` writes a minimal design system with the given `--licence` and `--copyright` on the
-vendored brand release (`--brand`, by default `external/brand/`, or `../dist/brand/` with
-`--embedded`) that `check` and `build` pass at once:
-the configuration, `VERSION`, a resolver with the sets `brand`, `primitive` and `semantic` and
-the modifier `colorScheme`, semantic tokens in `.tokens.json` files with the
-[required contents](contents.md#what-the-check-verifies) and their contrast pairs (the colours
-read from the brand's roles, starter values for the rest, and starter colours of the intents
-computed to reach 4.5 : 1 on the brand's backgrounds, each marked for the organisation to
-change), `CHANGELOG.md` with an entry for `VERSION`, `extensions.md`, the licence texts in
-`LICENSES/` (a placeholder for a text it does not ship, which `check` warns about), `REUSE.toml`,
-`.gitignore`, `.gitattributes` (`* text=auto eol=lf`) and a section "Commands" in `AGENTS.md`
-(written, or appended to one without it). It never replaces a file and refuses a folder that
-holds more than `external/` (and, embedded, `brand/`, `VERSION` and `CHANGELOG.md`) unless
-`--force` adds the missing files only.
-
-`install` is the only step that needs network. `check` verifies the vendored base against its
-manifest and runs every check of [checks](checks.md); `build` runs them and writes the release
-with `manifest.json` and `SHA256SUMS` into `--out`, by default into `dist/` next to
-`design-system.json` (separate) or `dist/design-system/` of the product (embedded); `--check`
-rebuilds in a temporary folder and fails if that folder differs, and `--since` compares with a
-previous release, a name map of a first migration or both ([versions](checks.md#versions)).
-`build` replaces only a missing or empty folder or an earlier release of the same name, and never
-one that is, contains or lies inside the sources, the brand release or the base.
-
-Every command prints its findings as text lines for people (`<level>: <where>: <message>` and an
-indented `hint:`), or with `--json` as one JSON object, with the exit codes of the shared
-[tooling contract][tooling]; the release ships the findings schema in
-`schemas/common/v1/`. Files are written with LF line endings and the output is UTF-8 on
-every platform; `ds.py` finds `npm` and `node` on `PATH` (also `npm.cmd` on Windows) and passes
-file URLs to Terrazzo.
+The reference pipeline is `tools/ds.py` of the base release, with Terrazzo pinned in
+`package.json` and `package-lock.json`; its command lines, options and behaviour are in
+[its documentation](../docs/reference-tool.md).
 
 [tooling]: common/tooling.md
 

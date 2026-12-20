@@ -123,11 +123,8 @@ may already use it.
 }
 ```
 
-Note (reference pipeline): `tools/ds.py` writes its rules with `:where()`, so they carry no
-specificity and a product's own `:root` overrides win. Its selectors resolve the nearest ancestor
-exactly for up to two nested values of the same modifier; inside a third alternating level (light
-in dark in light), an element that sets only another modifier keeps the values it inherits. It
-sets the CSS `color-scheme` only for the contexts `light` and `dark`.
+How the reference pipeline writes these selectors, and its limits with nested modes, is in
+[its documentation](../docs/reference-tool.md#css).
 
 ## Accent overrides
 

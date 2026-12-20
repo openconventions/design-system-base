@@ -1071,7 +1071,8 @@ class Pipeline(unittest.TestCase):
         for licence in ("Apache-2.0", "CC-BY-4.0"):
             self.assertEqual((base / "LICENSES" / f"{licence}.txt").read_bytes(),
                              (ROOT / "LICENSES" / f"{licence}.txt").read_bytes())
-        self.assertIn('path = ["vocabulary/**", "spec/**", "CHANGELOG.md"]', (base / "REUSE.toml").read_text())
+        self.assertIn('path = ["vocabulary/**", "spec/**", "docs/**", "CHANGELOG.md"]',
+                      (base / "REUSE.toml").read_text())
         # The release carries its documentation: version, changelog and specification.
         # The links into external/common/spec/ of the repository go to spec/common/ of the release.
         for name in ("VERSION", "CHANGELOG.md", "spec/README.md", "spec/vocabulary.md"):
@@ -1079,6 +1080,10 @@ class Pipeline(unittest.TestCase):
             self.assertEqual((base / name).read_bytes(), source, name)
         for name in ("spec/common/releases.md", "spec/common/tooling.md"):
             self.assertIn(b"> Copy of `spec/", (base / name).read_bytes(), name)
+        # The documentation of the reference tool, with its links to common into spec/common/.
+        source = (ROOT / "docs/reference-tool.md").read_bytes()
+        self.assertEqual((base / "docs/reference-tool.md").read_bytes(),
+                         source.replace(b"../external/common/spec/", b"../spec/common/"))
         self.assertEqual(ds.oc_release.verify(base), [])
         self.assertEqual(reuse_lint(base), "")
 

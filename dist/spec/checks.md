@@ -80,12 +80,12 @@ contrast rule MUST fail the build; it is never released.
 A token's DTCG `$deprecated` (`true` or the reason with its replacement) MUST reach products: it
 stays on the token in `json/tokens.json`, and the reference pipeline writes it as `@deprecated` in
 `ts/tokens.ts` and as a comment before the variable in `css/tokens.css`. The build SHOULD compare
-with the previous release (`ds.py build --since <previous dist>`) and fail for a token removed
-without a major version, or in a major version without a `$deprecated` in the previous release.
+with the previous release and fail for a token removed without a major version, or in a major
+version without a `$deprecated` in the previous release.
 
 For a first migration, when products still use the names of the time before (CSS variables of
-an earlier design system, or tokens of a previous release under other names), `--since` also takes
-a name map, a JSON file of old names and the new tokens they became, alone or next to the previous
+an earlier design system, or tokens of a previous release under other names), the comparison also
+takes a name map, a JSON file of old names and the new tokens they became, alone or next to the previous
 release:
 
 ```json

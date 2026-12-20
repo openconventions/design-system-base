@@ -7,7 +7,8 @@
 dist/ holds the pipeline (tools/ with the shared release library of common), the vocabulary,
 the schemas (with the release manifest and findings schemas of common and the manifest schema of
 brand-base), the pinned Terrazzo packages (package.json, package-lock.json), its documentation
-(VERSION, CHANGELOG.md, the specification in spec/ and that of common in spec/common/) and the
+(VERSION, CHANGELOG.md, the specification in spec/ and that of common in spec/common/, and
+docs/reference-tool.md, the documentation of ds.py) and the
 licence texts they use with a REUSE.toml, so a vendored release is REUSE-compliant on its own;
 everything is listed in manifest.json and SHA256SUMS (spec/releases.md of common). An existing
 dist/ is replaced only if it is empty or an earlier release of this base.
@@ -45,6 +46,7 @@ FILES = {
     # hints and the specification point into the release (shipped_spec).
     **{f"spec/common/{p.name}": f"external/common/spec/{p.name}"
        for p in sorted((ROOT / "external/common/spec").glob("*.md"))},
+    "docs/reference-tool.md": "docs/reference-tool.md",
     "LICENSES/Apache-2.0.txt": "LICENSES/Apache-2.0.txt",
     "LICENSES/CC-BY-4.0.txt": "LICENSES/CC-BY-4.0.txt",
 }
@@ -60,7 +62,7 @@ SPDX-FileCopyrightText = "2026 Open Conventions contributors"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["vocabulary/**", "spec/**", "CHANGELOG.md"]
+path = ["vocabulary/**", "spec/**", "docs/**", "CHANGELOG.md"]
 SPDX-FileCopyrightText = "2026 Open Conventions contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 """
@@ -70,7 +72,7 @@ EXECUTABLE = ["tools/ds.py"]
 def shipped_spec(rel, data):
     """The text of a specification file as the release ships it: the copies of the specification of
     common in spec/common/ say what they are and link the schemas of common in schemas/common/v1/;
-    links of spec/ into external/common/spec/ of this repository go to spec/common/."""
+    links of spec/ and docs/ into external/common/spec/ of this repository go to spec/common/."""
     if rel.startswith("spec/common/"):
         version = (ROOT / "external/common/VERSION").read_text(encoding="utf-8").strip()
         title, _, rest = data.decode("utf-8").partition("\n")
@@ -82,6 +84,8 @@ def shipped_spec(rel, data):
         return f"{title}\n{note}{rest}".encode("utf-8")
     if rel.startswith("spec/"):
         return data.replace(b"../external/common/spec/", b"common/")
+    if rel.startswith("docs/"):
+        return data.replace(b"../external/common/spec/", b"../spec/common/")
     return data
 
 
@@ -89,7 +93,7 @@ def build(dist):
     for target, source in FILES.items():
         path = dist / target
         path.parent.mkdir(parents=True, exist_ok=True)
-        if target.startswith("spec/"):
+        if target.startswith(("spec/", "docs/")):
             path.write_bytes(shipped_spec(target, (ROOT / source).read_bytes()))
         else:
             shutil.copyfile(ROOT / source, path)

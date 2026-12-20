@@ -203,3 +203,10 @@ All notable changes to this repository are documented here. The format follows
   jsonschema 4.18 or later the tool says that it needs that version with `referencing`. The
   Markdown and link checks of `scripts/check` skip `external/`, whose releases are checked where
   they are built.
+- The specification keeps formats, meaning and interfaces; how `ds.py` behaves moves to
+  `docs/reference-tool.md`, shipped in `dist/docs/` and linked from `spec/README.md` and the README
+  (decision 0031 of the project handbook): the command lines, how `install` pins Terrazzo in
+  `.ds-tools/`, what `init` writes, the options of `build`, how `ds.py` finds `npm` and `node`, and
+  how it writes the selectors of `css/tokens.css` (formerly a note in `spec/modes.md`). The section
+  Reference pipeline of `spec/outputs.md` says what any tool for design systems offers. The
+  behaviour of the tool is unchanged.

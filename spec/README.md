@@ -38,6 +38,12 @@ variant and UI component have one meaning across Open Conventions, defined in th
 The vocabulary in machine-readable form lives in [`vocabulary/v1.json`](../vocabulary/v1.json),
 schemas in [`schemas/v1/`](../schemas/v1/).
 
+## Reference implementation
+
+The reference pipeline is `tools/ds.py` with Terrazzo; how it behaves, with its command lines,
+limits and mechanics, is in [its documentation](../docs/reference-tool.md), shipped with every
+release.
+
 ## Extension points
 
 A design system specialises this base with the six steps of the

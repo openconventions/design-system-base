@@ -98,7 +98,7 @@ A complete example is the fictional Example Co in
 Inside the dev shell (`nix develop` or direnv), `scripts/check` is the gate; it installs the pinned
 Terrazzo once (`npm ci --ignore-scripts`, the only step that needs network), runs the tests in
 `tests/` and checks that `dist/` is fresh. `scripts/build` rebuilds `dist/`, the release that
-design systems vendor, with `VERSION`, `CHANGELOG.md` and `spec/`.
+design systems vendor, with `VERSION`, `CHANGELOG.md`, `spec/` and `docs/reference-tool.md`.
 
 The release library `oc_release.py`, the manifest and findings schemas and the specifications shared
 by every base live in [common](https://github.com/openconventions/common). This repository vendors
@@ -123,6 +123,7 @@ checks a brand release offline ([supported brand releases](spec/checks.md#suppor
 | add light, dark, high contrast or a tenant accent | [spec/modes.md](spec/modes.md) |
 | know which files products get | [spec/outputs.md](spec/outputs.md) |
 | know what the checks and version numbers mean | [spec/checks.md](spec/checks.md) |
+| look up the commands, options and mechanics of `ds.py` | [docs/reference-tool.md](docs/reference-tool.md) |
 | use the tokens in a product | [spec/products.md](spec/products.md) |
 | know what a term means | the [glossary][glossary] |
 | read the vocabulary as data | [vocabulary/v1.json](vocabulary/v1.json) |
