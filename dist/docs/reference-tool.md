@@ -7,7 +7,10 @@ implementation may differ wherever this document goes beyond it.
 
 It needs Python 3.11 or later with `jsonschema` 4.18 or later, and Node.js 20.12 or later with npm
 for Terrazzo, which the base pins in `package.json` and `package-lock.json`. Findings, `--json` and
-the exit codes follow the [tooling contract](../spec/common/tooling.md) of common.
+the exit codes follow the [tooling contract](../spec/common/tooling.md) of common. The
+findings model and its output, the WCAG contrast ratio (the same as `brand.py` computes),
+`REUSE.toml`, SemVer and the comparison of a rebuild come from `oc_tools.py` of common, which ships
+in `tools/` next to `ds.py` and `oc_release.py`.
 
 ## Command lines
 

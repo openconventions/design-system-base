@@ -4,7 +4,7 @@
     scripts/build            write dist/
     scripts/build --check    rebuild in a temporary folder and compare with dist/
 
-dist/ holds the pipeline (tools/ with the shared release library of common), the vocabulary,
+dist/ holds the pipeline (tools/ with the shared release library and shared code of common), the vocabulary,
 the schemas (with the release manifest and findings schemas of common and the manifest schema of
 brand-base), the pinned Terrazzo packages (package.json, package-lock.json), its documentation
 (VERSION, CHANGELOG.md, the specification in spec/ and that of common in spec/common/, and
@@ -30,6 +30,7 @@ FILES = {
     "tools/ds.py": "tools/ds.py",
     "tools/terrazzo.mjs": "tools/terrazzo.mjs",
     "tools/oc_release.py": "external/common/tools/oc_release.py",
+    "tools/oc_tools.py": "external/common/tools/oc_tools.py",
     "vocabulary/v1.json": "vocabulary/v1.json",
     "schemas/v1/config.schema.json": "schemas/v1/config.schema.json",
     "schemas/common/v1/manifest.schema.json": "external/common/schemas/v1/manifest.schema.json",

@@ -127,6 +127,12 @@ All notable changes to this repository are documented here. The format follows
 
 ### Changed
 
+- `ds.py` uses the shared code of common, `oc_tools.py`, instead of its own copies (decision 0031
+  of the project handbook): the findings model (with its adapter that shows a path relative to
+  the target), its text and JSON output, the parser that reports a wrong command line, the WCAG
+  contrast ratio (the same as `brand.py` computes), SemVer order and breaking versions,
+  `REUSE.toml`, the licence placeholder and the comparison of a rebuild. `scripts/build` ships
+  `tools/oc_tools.py` next to `oc_release.py`. Commands, findings and outputs are unchanged.
 - `ds.py` exits with 2, not 1, when it cannot run: Terrazzo missing or of another version,
   Node.js or npm missing, an unreadable `design-system.json`, a base that differs from its
   manifest.

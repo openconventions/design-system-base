@@ -6,8 +6,8 @@
   ],
   "files": {
     "CHANGELOG.md": {
-      "sha256": "6324d39e544e05e2fd55d546b5597e1f8e2f1becce5e0523f63545f6def9bd66",
-      "bytes": 17310
+      "sha256": "88a7e52972d01dbc822b4fb61bb5934df9e4ac836124f1b057a1539744b5d158",
+      "bytes": 17875
     },
     "LICENSES/Apache-2.0.txt": {
       "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
@@ -26,8 +26,8 @@
       "bytes": 6
     },
     "docs/reference-tool.md": {
-      "sha256": "b5449c6d835e2f728c0bccd2a61353013317ddcd799ea17ff274c7bd3592558e",
-      "bytes": 4638
+      "sha256": "1e6eece8c42c375df53be26eb327a655b641e93cbc524615f4abc35dd18937d4",
+      "bytes": 4881
     },
     "package-lock.json": {
       "sha256": "2d14ca0b1a91d57b1638be3aa7aecaf6362f7dfa9d17d8d58748f9002a2797e2",
@@ -102,12 +102,16 @@
       "bytes": 6264
     },
     "tools/ds.py": {
-      "sha256": "2671750609fe4464bfdfec9b9b577bed37b7ef2d21e8eba528ee8054bda4fc47",
-      "bytes": 135911
+      "sha256": "9bbc8f1f475a8a6ce5351b69eacf0080a0d92c265a500e5de7c0b25de02d89a1",
+      "bytes": 133380
     },
     "tools/oc_release.py": {
       "sha256": "835fd386b41f8598ccf5b0eea655c4786be23483ae8e42beb41865626f8754c9",
       "bytes": 8882
+    },
+    "tools/oc_tools.py": {
+      "sha256": "f4fd501a3e3434e53a588ded818cc0bd42a5966d8dc2d3001eb2b9028c7409c5",
+      "bytes": 12034
     },
     "tools/terrazzo.mjs": {
       "sha256": "e26330d5ba11f1d5e16b7ec746ebec257b333a61c21d29da08e6c88820230b2a",

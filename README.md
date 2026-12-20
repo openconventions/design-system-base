@@ -100,18 +100,19 @@ Terrazzo once (`npm ci --ignore-scripts`, the only step that needs network), run
 `tests/` and checks that `dist/` is fresh. `scripts/build` rebuilds `dist/`, the release that
 design systems vendor, with `VERSION`, `CHANGELOG.md`, `spec/` and `docs/reference-tool.md`.
 
-The release library `oc_release.py`, the manifest and findings schemas and the specifications shared
-by every base live in [common](https://github.com/openconventions/common). This repository vendors
-its release with vendir into `external/common/` (`vendir sync`), and `scripts/check` verifies it
-against its manifest and, while `vendir.yml` names the directory `../common/dist`, against that
-folder; the comparison ends when the source becomes a git tag. Until common is published,
-`vendir.yml` names the directory `../common/dist`; after its first release the source becomes a
-`git` source pinned to a tag `vX.Y.Z`. Every release of design-system-base ships
-`tools/oc_release.py`, the schemas of common in `schemas/common/v1/` and its specification in
-`spec/common/`, so a vendored design-system-base needs nothing else. The release of brand-base is
-vendored the same way into `external/brand-base/` (`../brand-base/dist` until it is published);
-design-system-base ships its manifest schema in `schemas/brand-base/v1/`, against which `ds.py`
-checks a brand release offline ([supported brand releases](spec/checks.md#supported-brand-releases)).
+The release library `oc_release.py`, the code the tools share `oc_tools.py`, the manifest and
+findings schemas and the specifications shared by every base live in
+[common](https://github.com/openconventions/common). This repository vendors its release with vendir
+into `external/common/` (`vendir sync`), and `scripts/check` verifies it against its manifest and,
+while `vendir.yml` names the directory `../common/dist`, against that folder; the comparison ends
+when the source becomes a git tag. Until common is published, `vendir.yml` names the directory
+`../common/dist`; after its first release the source becomes a `git` source pinned to a tag
+`vX.Y.Z`. Every release of design-system-base ships `tools/oc_release.py` and `tools/oc_tools.py`,
+the schemas of common in `schemas/common/v1/` and its specification in `spec/common/`, so a vendored
+design-system-base needs nothing else. The release of brand-base is vendored the same way into
+`external/brand-base/` (`../brand-base/dist` until it is published); design-system-base ships its
+manifest schema in `schemas/brand-base/v1/`, against which `ds.py` checks a brand release offline
+([supported brand releases](spec/checks.md#supported-brand-releases)).
 
 ## Documentation
 

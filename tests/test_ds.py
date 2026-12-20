@@ -1,5 +1,6 @@
 """Tests of tools/ds.py against the fictional Example Co design system in tests/fixtures/."""
 
+import argparse
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -1456,7 +1457,7 @@ class Pipeline(unittest.TestCase):
 
     def test_every_command_has_help(self):
         parser = ds.parser_for()
-        commands = next(a for a in parser._actions if isinstance(a, ds.argparse._SubParsersAction))
+        commands = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
         self.assertEqual(sorted(commands.choices), sorted(ds.COMMANDS))
         for name, sub in commands.choices.items():
             self.assertTrue(sub.description, name)

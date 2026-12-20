@@ -31,7 +31,6 @@ packages pinned in the base's package-lock.json: installed next to the base (its
 or by `install` in <ds-dir>/.ds-tools/ (spec/outputs.md, reference pipeline).
 """
 
-import argparse
 import colorsys
 import html
 import itertools
@@ -51,6 +50,7 @@ BASE = TOOLS.parent
 sys.dont_write_bytecode = True  # a vendored base must stay identical to its manifest
 sys.path[:0] = [str(TOOLS), str(BASE / "external" / "common" / "tools")]
 import oc_release  # noqa: E402
+import oc_tools  # noqa: E402
 
 try:
     from jsonschema import Draft202012Validator
@@ -81,7 +81,7 @@ BRAND_MANIFEST_SCHEMAS = [
 # version, that of the vendored brand-base whose manifest schema the release ships, so the upper
 # bound is always its next minor version (spec/checks.md).
 BRAND_BASE_VERSIONS = ("0.1.0", "0.2.0")
-SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?")
+SEMVER = oc_release.SEMVER  # Semantic Versioning without leading zeros, shared by every base; used with fullmatch
 SEGMENT = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 THRESHOLDS = {
     "AA": {"text": 4.5, "large-text": 3.0, "non-text": 3.0},
@@ -140,7 +140,7 @@ REQUIRED = [
 ]
 
 
-LEVELS = ("error", "warning", "note")
+LEVELS = oc_tools.LEVELS
 
 # The folder a command works on: paths in findings are shown relative to it where possible.
 _TARGET = None
@@ -161,28 +161,15 @@ def shown(path):
     return str(path)
 
 
-class Finding(str):
-    """One finding, `<where>: <message>` as a string, with where, message, hint and level (the
-    findings format of spec/tooling.md of common). A path as `where` is shown relative to
-    the target folder where possible."""
+class Finding(oc_tools.Finding):
+    """One finding of the shared findings model of common (spec/tooling.md): `<where>: <message>`
+    as a string, with where, message, hint and level, as_text() and as_json(). A path as `where`
+    is shown relative to the target folder where possible."""
 
     def __new__(cls, where, message, hint=None, level="error"):
         if isinstance(where, Path) or os.path.isabs(str(where)):
             where = shown(where)
-        self = super().__new__(cls, f"{where}: {message}")
-        self.where, self.message, self.hint, self.level = str(where), message, hint, level
-        return self
-
-    def as_text(self):
-        """The text form of the tooling contract: `<level>: <where>: <message>`, then an indented
-        `hint:` line when there is a hint."""
-        return f"{self.level}: {self}" + (f"\n  hint: {self.hint}" if self.hint else "")
-
-    def as_json(self):
-        data = {"level": self.level, "where": self.where, "message": self.message}
-        if self.hint:
-            data["hint"] = self.hint
-        return data
+        return super().__new__(cls, where, message, hint, level)
 
 
 def as_finding(problem):
@@ -230,14 +217,8 @@ def notify(finding):
         print(finding.as_text(), file=sys.stderr)
 
 
-def read_json(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
-def write(path, text):
-    """Writes UTF-8 text with \\n line endings on every platform, so builds are byte-identical."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
+read_json = oc_tools.read_json
+write = oc_tools.write_text  # UTF-8 with \\n line endings on every platform, so builds are byte-identical
 
 
 def dumps(data):
@@ -754,7 +735,7 @@ def licence_problems(ds_dir, config):
         return [Finding(CONFIG, f"licence {licence}: no licence text {shown(text)}",
                         f"add LICENSES/{licence}.txt to {repository_root(ds_dir, config)} and "
                         f"{how}")]
-    if PLACEHOLDER in text.read_text(encoding="utf-8", errors="replace"):
+    if oc_tools.holds_placeholder(text, PLACEHOLDER):
         notify(Finding(posix_relpath(text, ds_dir), "still holds the placeholder of ds.py init",
                        f"replace it with the text of {licence}", level="warning"))
     return []
@@ -764,17 +745,11 @@ def reuse_toml(config, fonts):
     """REUSE.toml of a release: the design system's licence and copyright for its own files, each
     font's own for the copied font file and its licence text, and the brand's for brand/RIGHTS.md;
     the last matching entry wins."""
-    q = json.dumps
-    text = lambda lines: q(lines[0]) if len(lines) == 1 else q(list(lines))  # every holder
-    lines = [
-        "# Licences of this release (REUSE 3.3), written by tools/ds.py.",
-        "version = 1",
-        "",
-        "[[annotations]]",
-        'path = "**"',
-        f"SPDX-FileCopyrightText = {text(holders(config['copyright']))}",
-        f"SPDX-License-Identifier = {q(config['licence'])}",
-    ]
+    def annotation(paths, copyright, licence):  # every holder; escaped to ASCII, as ds.py always wrote it
+        lines = list(copyright)
+        return oc_tools.reuse_annotation(paths, licence, lines[0] if len(lines) == 1 else lines, ascii=True)
+
+    annotations = [annotation("**", holders(config["copyright"]), config["licence"])]
     groups = {}
     if fonts:
         groups[holders(fonts["brand"]["copyright"]), fonts["brand"]["licence"]] = {"brand/RIGHTS.md"}
@@ -782,14 +757,8 @@ def reuse_toml(config, fonts):
         groups.setdefault((holders(font["copyright"]), font["licence"]), set()).update(
             {font["file"], f"fonts/{font['licence']}.txt"})
     for (copyright, licence), paths in sorted(groups.items()):
-        lines += [
-            "",
-            "[[annotations]]",
-            f"path = {q(sorted(paths))}",
-            f"SPDX-FileCopyrightText = {text(copyright)}",
-            f"SPDX-License-Identifier = {q(licence)}",
-        ]
-    return "\n".join(lines) + "\n"
+        annotations.append(annotation(sorted(paths), copyright, licence))
+    return oc_tools.reuse_toml(annotations, "Licences of this release (REUSE 3.3), written by tools/ds.py.")
 
 
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
@@ -859,14 +828,8 @@ def over(fg, bg):
     return [alpha * f + (1 - alpha) * b for f, b in zip(rgb, bg[0])], 1.0
 
 
-def luminance(rgb):
-    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
-    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
-
-
-def ratio(a, b):
-    la, lb = sorted([luminance(a), luminance(b)], reverse=True)
-    return (la + 0.05) / (lb + 0.05)
+luminance = oc_tools.relative_luminance  # WCAG 2.2, shared with brand.py so that both agree
+ratio = oc_tools.contrast_ratio
 
 
 def colour(tokens, token_id):
@@ -977,7 +940,7 @@ def manifest_problems(manifest):
     ]
 
 
-LICENCE_ID = re.compile(r"LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.+-]*")  # no expression
+LICENCE_ID = oc_tools.LICENCE_ID  # one identifier, no expression
 LINE = re.compile(r"[^\n\r]*\S[^\n\r]*")  # a copyright line: one line, not blank
 
 
@@ -1048,11 +1011,7 @@ VENDOR_AGAIN = "vendor the brand release again unchanged from its release (never
 FIX_BRAND = "fix this in the brand's repository and vendor its new release"
 
 
-def version_key(version):
-    """A semantic version in the order of Semantic Versioning, a pre-release before its release
-    (build metadata is not part of a release version)."""
-    major, minor, patch, pre = SEMVER.fullmatch(version).groups()
-    return int(major), int(minor), int(patch), pre is None
+version_key = oc_tools.version_key  # the order of Semantic Versioning, a pre-release before its release
 
 
 def brand_base_range():
@@ -1807,10 +1766,7 @@ def changelog_entry(ds_dir, version):
     return "\n".join(lines[start:end])
 
 
-def breaking(previous, version):
-    """Whether `version` may break `previous`: a higher major, or a higher minor below 1.0.0."""
-    old, new = ([int(p) for p in SEMVER.fullmatch(v).groups()[:3]] for v in (previous, version))
-    return new[0] > old[0] or (new[0] == old[0] == 0 and new[1] > old[1])
+breaking = oc_tools.breaking  # a higher major, or a higher minor below 1.0.0
 
 
 def released_tokens(release):
@@ -1921,10 +1877,7 @@ def since_problems(previous, names, fresh, ds_dir):
 
 
 def base_version():
-    manifest = BASE / oc_release.MANIFEST
-    if manifest.is_file():
-        return read_json(manifest)["version"]
-    return (BASE / "VERSION").read_text(encoding="utf-8").strip()
+    return oc_tools.release_version(BASE)
 
 
 def build_dist(ds_dir, dist, workdir):
@@ -2003,16 +1956,11 @@ def out_problem(ds_dir, config, out):
 
 
 def differences(expected, actual):
-    files = lambda root: {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
-    want, have = files(expected), files(actual) if actual.is_dir() else set()
+    missing, stray, differing = oc_tools.compare_trees(expected, actual)
     again = f"run `ds.py build` again and commit {actual.name}/"
-    problems = [Finding(f"{actual}/{f}", "missing", again) for f in sorted(want - have)]
-    problems += [Finding(f"{actual}/{f}", "not produced by the build", again)
-                 for f in sorted(have - want)]
-    problems += [
-        Finding(f"{actual}/{f}", "differs from a fresh build", again)
-        for f in sorted(want & have) if (expected / f).read_bytes() != (actual / f).read_bytes()
-    ]
+    problems = [Finding(f"{actual}/{f}", "missing", again) for f in missing]
+    problems += [Finding(f"{actual}/{f}", "not produced by the build", again) for f in stray]
+    problems += [Finding(f"{actual}/{f}", "differs from a fresh build", again) for f in differing]
     return problems
 
 
@@ -2084,12 +2032,7 @@ INIT_STARTERS = {
 }
 
 
-class Usage(Exception):
-    """A usage error: exit code 2; `where` names the command, such as `ds.py init`."""
-
-    def __init__(self, message, where=None):
-        super().__init__(message)
-        self.where = where
+Usage = oc_tools.UsageError  # a usage error: exit code 2; `where` names the command, such as `ds.py init`
 
 
 def posix_relpath(path, start):
@@ -2218,11 +2161,11 @@ def starter_tokens(manifest):
 
 
 def licence_placeholder(licence):
-    if licence.startswith("LicenseRef-"):
+    if oc_tools.own_terms(licence):
         return (f"{PLACEHOLDER}: replace this file with the terms of {licence}, the licence of "
                 "this design system's release.\n")
     return (f"{PLACEHOLDER}: replace this file with the official text of {licence} "
-            f"(https://spdx.org/licenses/{licence}.html), for example with "
+            f"({oc_tools.spdx_url(licence)}), for example with "
             f"`reuse download {licence}`.\n")
 
 
@@ -2386,16 +2329,12 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     for release in releases:
         for path in sorted((release / "LICENSES").glob("*.txt")):
             files.setdefault(repository / "LICENSES" / path.name, path.read_text(encoding="utf-8"))
-    holders_toml = json.dumps(copyright)
-    paths = '"**"' if not embedded else json.dumps(sorted(
-        posix_relpath(f, ds_dir) for f in files if f.is_relative_to(ds_dir)) + [".gitignore",
-                                                                                 "REUSE.toml"])
-    files[ds_dir / "REUSE.toml"] = (
-        "# Licences of the design system (REUSE 3.3). Vendored releases and dist/ carry their own\n"
-        "# REUSE.toml, which lies closer to their files and wins.\n"
-        "version = 1\n\n[[annotations]]\n"
-        f"path = {paths}\nprecedence = \"closest\"\n"
-        f"SPDX-FileCopyrightText = {holders_toml}\nSPDX-License-Identifier = {json.dumps(licence)}\n")
+    paths = "**" if not embedded else sorted(
+        posix_relpath(f, ds_dir) for f in files if f.is_relative_to(ds_dir)) + [".gitignore", "REUSE.toml"]
+    files[ds_dir / "REUSE.toml"] = oc_tools.reuse_toml(
+        [oc_tools.reuse_annotation(paths, licence, copyright, precedence="closest", ascii=True)],
+        "Licences of the design system (REUSE 3.3). Vendored releases and dist/ carry their own\n"
+        "REUSE.toml, which lies closer to their files and wins.")
     written, kept = [], []
     for path, content in files.items():
         if path.exists():
@@ -2429,18 +2368,11 @@ def findings_json(command, target, findings):
         version = base_version()
     except (OSError, ValueError, KeyError):
         version = "0.0.0"  # the base's own files are unreadable
-    return dumps({
-        "tool": "ds.py", "version": version, "command": command, "target": str(target),
-        "ok": not any(f.level == "error" for f in findings),
-        "findings": [f.as_json() for f in findings],
-    })
+    return oc_tools.findings_json("ds.py", version, command, target, findings)
 
 
 def parser_for():
-    class Parser(argparse.ArgumentParser):
-        def error(self, message):  # reported as a finding, in the text form or with --json
-            raise Usage(message, where=self.prog)
-
+    Parser = oc_tools.ArgumentParser  # raises Usage, reported as a finding in the text form or with --json
     parser = Parser(prog="ds.py", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     shared = Parser(add_help=False)
@@ -2589,8 +2521,7 @@ def main(argv=None):
     if output is not None:
         print(output)
         return 0
-    for problem in failures:
-        print(problem.as_text(), file=sys.stderr)
+    oc_tools.print_findings(failures)
     errors = sum(1 for f in failures if f.level == "error")
     print(f"{args.command}: {errors} problem(s)", file=sys.stderr)
     return code
@@ -2598,6 +2529,5 @@ def main(argv=None):
 
 if __name__ == "__main__":
     os.umask(0o022)
-    for stream in (sys.stdout, sys.stderr):  # UTF-8 on every platform, also on Windows consoles
-        stream.reconfigure(encoding="utf-8")
+    oc_tools.utf8_output()  # UTF-8 on every platform, also on Windows consoles
     sys.exit(main())
