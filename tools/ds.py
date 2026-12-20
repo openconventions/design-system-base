@@ -6,6 +6,7 @@
     python3 tools/ds.py install <ds-dir>
     python3 tools/ds.py check <ds-dir>
     python3 tools/ds.py build <ds-dir> [--out <dist>] [--check] [--since <previous dist>]
+                              [--since <name map>.json]
 
 Every command takes `--json` and prints its findings and exit code as spec/tooling.md of
 common describes.
@@ -20,7 +21,8 @@ VERSION in CHANGELOG.md. `build` runs
 the same checks and writes dist/ (json, css, ts, fonts, catalog, licences with REUSE.toml,
 manifest.json, SHA256SUMS); with `--check` it rebuilds in a temporary folder and compares the
 result with <dist> instead, and with `--since` it reports tokens removed since a previous release
-without a major version or an earlier deprecation. Without `--out`, a separate design system is
+without a major version or an earlier deprecation; `--since` also takes a name map {old name: new
+token} for a first migration, checked against the section Migration of CHANGELOG.md. Without `--out`, a separate design system is
 built into dist/ next to design-system.json, an embedded one into dist/design-system/ of its
 product.
 
@@ -30,6 +32,7 @@ or by `install` in <ds-dir>/.ds-tools/ (spec/outputs.md, reference pipeline).
 """
 
 import argparse
+import colorsys
 import html
 import itertools
 import json
@@ -89,6 +92,30 @@ LADDERS = [
     ("size", ["icon-small", "icon-medium", "icon-large"], 1),
 ]
 REM = 16  # px per rem for flat values
+# The required contents of spec/contents.md that the semantic tokens show: a token, or a group
+# (`<name>.*`) with at least one token, what the specification asks for and an example name.
+REQUIRED = [
+    ("surface.default", "the colour role for surfaces", None),
+    ("content.default", "the colour role for content", None),
+    ("border.default", "the colour role for borders", None),
+    ("action.*", "the colour role for actions", "action.default"),
+    ("brand.*", "the colour role for the brand", "brand.default"),
+    ("info.*", "the colour of the intent info", "info.text"),
+    ("success.*", "the colour of the intent success", "success.text"),
+    ("warning.*", "the colour of the intent warning", "warning.text"),
+    ("danger.*", "the colour of the intent danger", "danger.text"),
+    ("border.focus", "the focus colour", None),
+    ("font.body", "a type family", None),
+    ("text.body", "a text style of the role scale, with its weight and line height", None),
+    ("space.*", "the spacing scale", "space.1"),
+    ("size.target-min", "the minimum target size", None),
+    ("radius.*", "the radii", "radius.control"),
+    ("border.width", "the border width", None),
+    ("focus.width", "the focus width", None),
+    ("focus.offset", "the focus offset", None),
+    ("duration.*", "the motion durations", "duration.base"),
+    ("easing.*", "the motion easings", "easing.standard"),
+]
 
 
 LEVELS = ("error", "warning", "note")
@@ -216,7 +243,8 @@ CONFIG_HINTS = {  # a hint per field of design-system.json that fails its schema
     "brand": "set brand to the path of the vendored brand release, such as external/brand/",
     "resolver": "set resolver to the path of the resolver file, ending in .resolver.json",
     "contrast": "list contrast pairs as {\"foreground\": <token>, \"background\": <token>} with "
-                "an optional kind (text, large-text, non-text) and over",
+                "an optional kind (text, large-text, non-text), over and an own minimum ratio "
+                "(1 … 21)",
     "systemSettings": "map an own modifier context to one media feature, such as "
                       "{\"x-transparency\": {\"reduced\": \"(prefers-reduced-transparency: "
                       "reduce)\"}}",
@@ -837,7 +865,9 @@ def contrast(resolved, config):
     for pair in config["contrast"]["pairs"]:
         kind = pair.get("kind", "text")
         under = pair.get("over", "surface.default")
-        minimum = THRESHOLDS[level][kind]
+        # An own minimum (such as 7 for body text) only raises the level's (minimum_problems).
+        minimum = max(THRESHOLDS[level][kind], pair.get("minimum", 0))
+        own = minimum > THRESHOLDS[level][kind]
         entry = {**pair, "kind": kind, "minimum": minimum, "permutations": []}
         for permutation in resolved["permutations"]:
             tokens, where = permutation["tokens"], label(permutation["input"])
@@ -866,9 +896,12 @@ def contrast(resolved, config):
             )
             if value < minimum:
                 problems.append(Finding(
-                    name, f"{shown} : 1 is below {minimum} : 1 ({kind})",
+                    name, f"{shown} : 1 is below {minimum} : 1 ({kind}"
+                    + (", own minimum)" if own else ")"),
                     f"change {pair['foreground']} or {pair['background']} in [{where}] so the "
-                    f"pair reaches {minimum} : 1 ({kind}, level {level}); it has {shown} : 1"))
+                    f"pair reaches {minimum} : 1 ({kind}, "
+                    + (f"the pair's own minimum in {CONFIG}" if own else f"level {level}")
+                    + f"); it has {shown} : 1"))
         report["pairs"].append(entry)
     return report, problems
 
@@ -1269,12 +1302,55 @@ def fill_problems(resolved, config):
     return problems
 
 
+def required_problems(resolved):
+    """The required contents of spec/contents.md: every required token and group, at least one
+    modifier (a mode context) and a $description on every semantic token."""
+    ids = {i for p in resolved["permutations"] for i in p["tokens"]}
+    problems = []
+    for name, what, example in REQUIRED:
+        group = name.removesuffix(".*") if name.endswith(".*") else None
+        if group is None and name not in ids:
+            problems.append(Finding(name, f"missing: a design system needs {what} "
+                                    "(spec/contents.md)", f"add the token {name} to the set "
+                                    "semantic"))
+        elif group is not None and not any(i.split(".")[0] == group for i in ids):
+            problems.append(Finding(name, f"missing: a design system needs {what}, at least one "
+                                    f"token under {group} (spec/contents.md)", f"add a token such "
+                                    f"as {example} to the set semantic"))
+    if not resolved["modifiers"]:
+        problems.append(Finding("resolver", "no modifier: a design system needs at least one mode "
+                                "context (spec/contents.md)", "add the modifier colorScheme with "
+                                "the context light (and dark) to the resolver and its "
+                                "resolutionOrder"))
+    described = {i for p in resolved["permutations"] for i, t in p["tokens"].items()
+                 if t.get("$description")}
+    problems += [Finding(token_id, "has no $description (spec/contents.md)", f"add a "
+                         f"$description to {token_id} in the set semantic: what it is for")
+                 for token_id in sorted(ids - described)]
+    return problems
+
+
+def minimum_problems(config):
+    """An own minimum of a contrast pair is never below the level's minimum for its kind."""
+    level = config["contrast"].get("level", "AA")
+    problems = []
+    for index, pair in enumerate(config["contrast"]["pairs"]):
+        kind = pair.get("kind", "text")
+        if pair.get("minimum", THRESHOLDS[level][kind]) < THRESHOLDS[level][kind]:
+            problems.append(Finding(
+                f"{CONFIG}#/contrast/pairs/{index}/minimum",
+                f"{pair['minimum']} : 1 is below the {level} minimum {THRESHOLDS[level][kind]} : 1 "
+                f"({kind})", f"raise the minimum of {pair['foreground']} on {pair['background']} "
+                f"to at least {THRESHOLDS[level][kind]}, or remove it to use the level's"))
+    return problems
+
+
 def analyse(ds_dir, workdir):
     """Loads, resolves and checks a design system; raises Failure with every problem found."""
     check_base()
     config = load_config(ds_dir)
     problems = placement_problems(config) + embedded_problems(ds_dir, config)
-    problems += licence_problems(ds_dir, config)
+    problems += minimum_problems(config) + licence_problems(ds_dir, config)
     if problems:
         raise Failure(problems)
     version = design_version(ds_dir)
@@ -1316,6 +1392,7 @@ def analyse(ds_dir, workdir):
     problems += colour_problems(resolved)
     report, misses = contrast(resolved, config)
     problems += misses + fill_problems(resolved, config) + scale_problems(resolved)
+    problems += required_problems(resolved)
     if problems:
         raise Failure(problems)
     return config, version, resolved, report, fonts, brand
@@ -1680,32 +1757,99 @@ def released_tokens(release):
     return tokens, data["version"]
 
 
-def since_problems(previous, fresh, ds_dir):
-    """Tokens of the previous release that the new one removes without a breaking version or
-    without an earlier `$deprecated`; a breaking version needs migration notes in CHANGELOG.md."""
+def read_names(path):
+    """A name map for a first migration: a JSON object {old name: new token}, the old name a
+    token of the previous release or a CSS variable of the time before (`--brand-blue`)."""
     try:
-        before, old = released_tokens(previous)
-        if not SEMVER.fullmatch(old):
-            raise ValueError(f"version {old!r} is not a semantic version")
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise Usage(f"--since {previous}: no design-system release with json/tokens.json ({error})")
+        names = read_json(path)
+    except (OSError, ValueError) as error:
+        raise Usage(f"--since {path}: no name map ({error})")
+    if not (isinstance(names, dict) and names and all(
+            isinstance(new, str) and new and re.fullmatch(r"\S+", old)
+            for old, new in names.items())):
+        raise Usage(f"--since {path}: a name map is a JSON object of old names (a token or a CSS "
+                    "variable such as --brand-blue, without spaces) and the new tokens they became")
+    return names
+
+
+def since_sources(paths):
+    """The previous release (a folder) and the name map (a .json file) of --since, each at most
+    once."""
+    previous, names = None, None
+    for path in paths:
+        if path.is_dir() and previous is None:
+            previous = path
+        elif path.is_file() and path.suffix == ".json" and names is None:
+            names = read_names(path)
+        else:
+            raise Usage(f"--since {path}: give one previous release (a folder) and at most one "
+                        "name map (a .json file)")
+    return previous, names
+
+
+def mentions(line, name):
+    """Whether a line names `name` as a whole, not as a part of a longer name."""
+    return re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", line) is not None
+
+
+def since_problems(previous, names, fresh, ds_dir):
+    """Tokens of the previous release that the new one removes without a breaking version or
+    without an earlier `$deprecated`; a breaking version needs migration notes in CHANGELOG.md.
+    A name map {old name: new token} marks names as renamed, not removed: each new token must
+    exist, and the section Migration of the entry names each old name with its new token on one
+    line."""
+    names = names or {}
     after, new = released_tokens(fresh)
-    major = breaking(old, new)
-    problems = []
-    for token_id in sorted(set(before) - set(after)):
-        if not major:
-            problems.append(Finding(token_id, f"removed since {old} without a major version",
-                                    f"keep {token_id} with $deprecated until the next major "
-                                    "version, or raise the major version in VERSION"))
-        elif not before[token_id]:
-            problems.append(Finding(token_id, f"removed without a $deprecated in {old}", f"keep "
-                                    f"{token_id} with $deprecated for at least one minor release "
-                                    "before a major version removes it"))
-    entry = changelog_entry(ds_dir, new)
-    if major and not re.search(r"^###? .*\bMigration\b", entry, flags=re.M | re.I):
-        problems.append(Finding(CHANGELOG, f"the entry of {new} has no migration notes, which a "
-                                f"major version after {old} needs", f"add a section ### Migration "
-                                f"to the entry of {new} in {CHANGELOG}: what products change"))
+    problems = [Finding(f"--since: {old}", f"is mapped to {token}, which this release does not "
+                        "have", f"map {old} to a token of this release in the name map")
+                for old, token in sorted(names.items()) if token not in after]
+    major = False
+    if previous is not None:
+        try:
+            before, old = released_tokens(previous)
+            if not SEMVER.fullmatch(old):
+                raise ValueError(f"version {old!r} is not a semantic version")
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise Usage(f"--since {previous}: no design-system release with json/tokens.json "
+                        f"({error})")
+        major = breaking(old, new)
+        for token_id in sorted(set(before) - set(after)):
+            if token_id in names:
+                if not major:
+                    problems.append(Finding(token_id, f"renamed to {names[token_id]} since {old} "
+                                            "without a major version", "raise the major version "
+                                            f"in VERSION, or keep {token_id} with $deprecated "
+                                            "until the next major version"))
+            elif not major:
+                problems.append(Finding(token_id, f"removed since {old} without a major version",
+                                        f"keep {token_id} with $deprecated until the next major "
+                                        "version, or raise the major version in VERSION"))
+            elif not before[token_id]:
+                problems.append(Finding(token_id, f"removed without a $deprecated in {old}", f"keep "
+                                        f"{token_id} with $deprecated for at least one minor "
+                                        "release before a major version removes it"))
+    entry = changelog_entry(ds_dir, new).splitlines()
+    start = next((n for n, line in enumerate(entry) if re.match(r"###? .*\bMigration\b", line,
+                                                                 flags=re.I)), None)
+    if start is None:
+        if major:
+            problems.append(Finding(CHANGELOG, f"the entry of {new} has no migration notes, which "
+                                    f"a major version after {old} needs", f"add a section ### "
+                                    f"Migration to the entry of {new} in {CHANGELOG}: what "
+                                    "products change"))
+        elif names:
+            problems.append(Finding(CHANGELOG, f"the entry of {new} has no migration notes, which "
+                                    "the name map needs", f"add a section ### Migration to the "
+                                    f"entry of {new} in {CHANGELOG} with one line per old name "
+                                    "and its new token"))
+        return problems
+    end = next((n for n in range(start + 1, len(entry)) if entry[n].startswith("#")), len(entry))
+    section = entry[start + 1 : end]
+    problems += [Finding(CHANGELOG, f"the section Migration of {new} does not name {old} with "
+                         f"{token} on one line", f"add a line such as `- {old} → {token}` "
+                         f"to the section Migration of {new} in {CHANGELOG}")
+                 for old, token in sorted(names.items())
+                 if not any(mentions(line, old) and mentions(line, token) for line in section)]
     return problems
 
 
@@ -1813,19 +1957,27 @@ PLACEHOLDER = "Placeholder written by ds.py init"
 # it shares.
 INIT_IGNORED = {".git", "external", DS_TOOLS}
 INIT_IGNORED_EMBEDDED = {"brand", "VERSION", CHANGELOG}
-# The semantic tokens of a new design system: (token, brand role, description). Each reads a role
-# of the brand release (spec/colour.md of brand-base), whose own checks guarantee the contrast of
-# the pairs below.
+# The semantic colour tokens of a new design system: (token, source, description). A source
+# `color.…` is read per context; the brand roles (spec/colour.md of brand-base) come with their
+# own contrast checks, the starter colours of `init` (color.<intent> and color.divider) are
+# computed against the brand's background of each context.
 INIT_TOKENS = [
-    ("surface.default", "background", "Default surface: the background of the brand context"),
-    ("content.default", "text", "Default text"),
-    ("content.on-brand", "on-brand", "Text and icons on the brand fill"),
-    ("content.on-action", "on-brand", "Text and icons on the action fill"),
-    ("brand.default", "brand", "The identity colour as a fill"),
-    ("brand.text", "brand-text", "The identity colour as text"),
-    ("action.default", "brand", "Fill of the main controls"),
-    ("action.text", "brand-text", "Controls drawn as text, such as links in running text"),
-    ("border.focus", "focus", "Focus indicator"),
+    ("surface.default", "color.context.{context}.background",
+     "Default surface: the background of the brand context"),
+    ("content.default", "color.role.{context}.text", "Default text"),
+    ("content.on-brand", "color.role.{context}.on-brand", "Text and icons on the brand fill"),
+    ("content.on-action", "color.role.{context}.on-brand", "Text and icons on the action fill"),
+    ("brand.default", "color.role.{context}.brand", "The identity colour as a fill"),
+    ("brand.text", "color.role.{context}.brand-text", "The identity colour as text"),
+    ("action.default", "color.role.{context}.brand", "Fill of the main controls"),
+    ("action.text", "color.role.{context}.brand-text",
+     "Controls drawn as text, such as links in running text"),
+    ("border.default", "color.divider.{context}", "Dividers"),
+    ("border.focus", "color.role.{context}.focus", "Focus indicator"),
+    ("info.text", "color.info.{context}", "Informational text"),
+    ("success.text", "color.success.{context}", "Text of a success"),
+    ("warning.text", "color.warning.{context}", "Text of a warning"),
+    ("danger.text", "color.danger.{context}", "Text of an error or a destructive action"),
 ]
 INIT_PAIRS = [
     {"foreground": "content.default", "background": "surface.default"},
@@ -1834,7 +1986,35 @@ INIT_PAIRS = [
     {"foreground": "content.on-brand", "background": "brand.default"},
     {"foreground": "content.on-action", "background": "action.default"},
     {"foreground": "border.focus", "background": "surface.default", "kind": "non-text"},
+    {"foreground": "info.text", "background": "surface.default"},
+    {"foreground": "success.text", "background": "surface.default"},
+    {"foreground": "warning.text", "background": "surface.default"},
+    {"foreground": "danger.text", "background": "surface.default"},
 ]
+INIT_HUES = {"info": 210, "success": 140, "warning": 30, "danger": 0}  # of the starter colours
+STARTER = "Starter value of ds.py init; change it to the organisation's"
+dim = lambda value, unit="px": {"value": value, "unit": unit}
+# The other required contents of spec/contents.md, as starter values (font.body comes from the
+# brand's fonts).
+INIT_STARTERS = {
+    "space": {"$type": "dimension", **{str(n): {"$value": dim(4 * n), "$description":
+                                                f"Space step {n}"} for n in (0, 1, 2, 3, 4, 6, 8)}},
+    "size": {"target-min": {"$type": "dimension", "$value": dim(24),
+                            "$description": "Minimum target size (WCAG 2.2: 24 px)"}},
+    "radius": {"control": {"$type": "dimension", "$value": dim(4),
+                           "$description": "Radius of controls"}},
+    "focus": {"$type": "dimension",
+              "width": {"$value": dim(2), "$description": "Width of the focus indicator"},
+              "offset": {"$value": dim(2), "$description": "Offset of the focus indicator"}},
+    "duration": {"$type": "duration",
+                 "fast": {"$value": dim(120, "ms"), "$description": "Small changes"},
+                 "base": {"$value": dim(200, "ms"), "$description": "Default transitions"}},
+    "easing": {"standard": {"$type": "cubicBezier", "$value": [0.2, 0, 0, 1],
+                            "$description": "Default easing"}},
+    "text": {"body": {"$type": "typography", "$description": "Body text", "$value": {
+        "fontFamily": "{font.body}", "fontSize": dim(16), "fontWeight": 400, "lineHeight": 1.5,
+        "letterSpacing": dim(0)}}},
+}
 
 
 class Usage(Exception):
@@ -1872,7 +2052,7 @@ def init_brand(ds_dir, embedded, brand_arg):
     except (OSError, ValueError, KeyError, TypeError):
         raise Failure([Finding(root, "has no tokens/tokens.json with color.context",
                                FIX_BRAND)])
-    roles = {r for _, r, _ in INIT_TOKENS} - {"background"}
+    roles = {s.rpartition(".")[2] for _, s, _ in INIT_TOKENS if s.startswith("color.role.")}
     problems = []
     if "light" not in contexts:
         problems.append(Finding(root, "has no light context", FIX_BRAND))
@@ -1884,19 +2064,90 @@ def init_brand(ds_dir, embedded, brand_arg):
                                     FIX_BRAND))
     if problems:
         raise Failure(problems)
-    return root, manifest, contexts
+    try:
+        primitives = starter_primitives(tokens, contexts)
+    except (KeyError, TypeError, ValueError) as error:
+        raise Failure([Finding(root, f"a background or text role is no sRGB colour: {error}",
+                               FIX_BRAND)])
+    return root, manifest, contexts, primitives
+
+
+def merged(tree, other):
+    """Two token trees as one; groups in both are merged."""
+    for key, value in other.items():
+        if isinstance(value, dict) and isinstance(tree.get(key), dict):
+            merged(tree[key], value)
+        else:
+            tree[key] = value
+    return tree
 
 
 def colour_tokens(context, descriptions):
-    """The semantic tokens of INIT_TOKENS, read from the brand roles of one context."""
+    """The semantic colour tokens of INIT_TOKENS for one context."""
     tree = {}
-    for token_id, role, description in INIT_TOKENS:
+    for token_id, source, description in INIT_TOKENS:
         group, name = token_id.split(".")
-        ref = (f"{{color.context.{context}.background}}" if role == "background"
-               else f"{{color.role.{context}.{role}}}")
         tree.setdefault(group, {"$type": "color"})[name] = {
-            "$value": ref, **({"$description": description} if descriptions else {})}
+            "$value": "{" + source.format(context=context) + "}",
+            **({"$description": description} if descriptions else {})}
     return tree
+
+
+def brand_colour(tokens, value):
+    """The sRGB components of a brand colour, following its references in the brand's tokens."""
+    for _ in range(16):
+        if not (isinstance(value, str) and value.startswith("{") and value.endswith("}")):
+            break
+        node = tokens
+        for part in value[1:-1].split("."):
+            node = node[part]
+        value = node["$value"]
+    return rgba(value)[0]
+
+
+def starter_text(hue, background):
+    """A colour of `hue` that reaches 4.5 : 1 as text on `background`: the lightest that does on
+    a light background, the darkest on a dark one (black or white at the latest)."""
+    light = luminance(background) > 0.18
+    for lightness in range(45, -1, -5) if light else range(55, 101, 5):
+        rgb = [round(c * 255) / 255 for c in colorsys.hls_to_rgb(hue / 360, lightness / 100, 0.75)]
+        if ratio(rgb, background) >= THRESHOLDS["AA"]["text"]:
+            return rgb
+    return [0.0] * 3 if light else [1.0] * 3
+
+
+def starter_primitives(tokens, contexts):
+    """The starter colours of init per context: a text colour per intent and a divider, the brand
+    text at 30 % over the background."""
+    def value(rgb, description):
+        return {"$value": {"colorSpace": "srgb", "components": [round(c, 4) for c in rgb],
+                           "hex": hex_colour(rgb)}, "$description": f"{description}. {STARTER}."}
+    colour = {"$type": "color"}
+    for context in contexts:
+        background = brand_colour(tokens, tokens["color"]["context"][context]["background"]["$value"])
+        text = brand_colour(tokens, tokens["color"]["role"][context]["text"]["$value"])
+        for intent, hue in INIT_HUES.items():
+            colour.setdefault(intent, {})[context] = value(
+                starter_text(hue, background), f"Text colour of {intent} in {context}")
+        divider = [round(c * 255) / 255 for c in over((text, 0.3), (background, 1.0))[0]]
+        colour.setdefault("divider", {})[context] = value(divider, f"Dividers in {context}")
+    return colour
+
+
+def starter_tokens(manifest):
+    """The semantic tokens of init besides the colours: starter values of the other required
+    contents, the family of font.body from the brand's fonts."""
+    font = next((f for f in manifest.get("fonts", []) if f.get("redistribute", True) is not False),
+                None)
+    fallback = [f.strip() for f in str((font or {}).get("fallback", "")).split(",") if f.strip()]
+    family = [font["family"]] + (fallback or ["system-ui", "sans-serif"]) if font else [
+        "system-ui", "sans-serif"]
+    tokens = json.loads(json.dumps(INIT_STARTERS))
+    tokens["font"] = {"body": {"$type": "fontFamily", "$value": family,
+                               "$description": "Body text, in the brand's typeface"}}
+    tokens["border"] = {"width": {"$type": "dimension", "$value": dim(1),
+                                  "$description": "Width of borders"}}
+    return tokens
 
 
 def licence_placeholder(licence):
@@ -1924,7 +2175,9 @@ def init_changelog(ds_dir):
         "## [Unreleased]\n\n"
         f"## [{version}]\n\n"
         "### Added\n\n"
-        "- The design system: semantic colour tokens read from the roles of the brand release.\n")
+        "- The design system: semantic colour tokens read from the roles of the brand release,\n"
+        "  and starter values for the other required contents (spec/contents.md of\n"
+        "  design-system-base).\n")
 
 
 def init_agents(repository, design, title):
@@ -1981,7 +2234,7 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
                                "init a new or empty folder, or pass --force to add only the "
                                "missing files")])
     check_base()
-    root, manifest, contexts = init_brand(ds_dir, embedded, brand)
+    root, manifest, contexts, starters = init_brand(ds_dir, embedded, brand)
     owner = manifest["name"].split("/")[0]
     name = name or f"{owner}/{ds_dir.parent.name if embedded else 'design-system'}"
     if not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+", name):
@@ -2037,10 +2290,12 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
         repository / ".gitattributes": "# Line endings stay LF on every platform, so builds are byte-identical.\n"
                                        "* text=auto eol=lf\n",
         resolver: dumps(resolver_data),
-        primitive: dumps({"$description": "Own primitives of the design system, such "
-                                       "as a gray scale under color.gray; the brand's colours "
-                                       "come from the brand release."}),
-        semantic: dumps(colour_tokens("light", True)),
+        primitive: dumps({"$description": "Own primitives of the design system, such as a gray "
+                                          "scale under color.gray; the brand's colours come from "
+                                          "the brand release. The starter colours of ds.py init "
+                                          "reach 4.5 : 1 on the brand's backgrounds.",
+                          "color": starters}),
+        semantic: dumps(merged(colour_tokens("light", True), starter_tokens(manifest))),
         ds_dir / EXTENSIONS: (
             "# Extensions\n\nOwn names (`x-…`) of this design system, one list item each with "
             "the reason the vocabulary\nof design-system-base does not cover it, for example\n"
@@ -2159,9 +2414,12 @@ def parser_for():
                        "separate design system, "
                        "dist/design-system/ of the product of an embedded one")
     build.add_argument("--check", action="store_true", help="compare a fresh build with --out")
-    build.add_argument("--since", type=Path, metavar="PREVIOUS", help="a previous release of the "
-                       "design system: report tokens it has that this build removes without a "
-                       "major version or an earlier $deprecated")
+    build.add_argument("--since", type=Path, action="append", metavar="PREVIOUS", help="a "
+                       "previous release of the design system: report tokens it has that this "
+                       "build removes without a major version or an earlier $deprecated; or a "
+                       "name map (a .json file {old name: new token}) for a first migration, "
+                       "whose names count as renamed and must be named in the section Migration "
+                       "of CHANGELOG.md; may be given twice, once for each")
     return parser
 
 
@@ -2197,7 +2455,8 @@ def run_command(args, ds_dir):
         fresh = workdir / "dist"
         build_dist(ds_dir, fresh, workdir)
         if args.since:
-            problems = since_problems(args.since.resolve(), fresh, ds_dir)
+            previous, names = since_sources([p.resolve() for p in args.since])
+            problems = since_problems(previous, names, fresh, ds_dir)
             if problems:
                 raise Failure(problems)
         if args.check:

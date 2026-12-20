@@ -47,7 +47,7 @@ A design system specialises this base with the six steps of the
 | --- | --- |
 | Vocabulary and schema | [`vocabulary/v1.json`](../vocabulary/v1.json) and [`config.schema.json`](../schemas/v1/config.schema.json). |
 | Selection | The roles it needs from the vocabulary; reserved modifiers and their contexts; the outputs; the placement `separate` or `embedded`. |
-| Parameters with defaults | Contrast `level` (`AA`), a contrast pair's `kind` (`text`) and `over` (`surface.default`), the CSS `prefix` (`ds`), the `placement` (`separate`); units, scales and values are its own. |
+| Parameters with defaults | Contrast `level` (`AA`), a contrast pair's `kind` (`text`), `over` (`surface.default`) and `minimum` (the level's, only raised), the CSS `prefix` (`ds`), the `placement` (`separate`); units, scales and values are its own. |
 | Own additions with `x-` | Categories, roles, variants, states and scale steps ([vocabulary](vocabulary.md#own-roles)); own modifiers and own contexts of reserved ones, with own system settings ([modes](modes.md#switching-and-nesting)); each listed with a reason in `extensions.md`. Data outside the vocabulary, such as print values, goes into DTCG `$extensions`. |
 | Deviation with a reason | None: the contrast ratios come from WCAG 2.2 and the other checks keep outputs consistent; a need the vocabulary misses is an own name, not a deviation. |
 | A built release referenced instead of copied | Products take `dist/` with its manifest, `SHA256SUMS`, licences and `REUSE.toml` ([outputs](outputs.md)) and never copy values. |
@@ -58,7 +58,10 @@ Deliberately not extensible, because no plausible use needs it yet:
   built by the organisation's own tooling from `json/tokens.json`, which holds every permutation;
   shipping it inside the release would need a plug-in interface of the pipeline, which waits for
   a pilot that needs one. Native platforms go through the `platform` modifier and its free
-  contexts.
+  contexts. The MAY outputs of [outputs](outputs.md) are frozen for this version: a further one,
+  such as a React wrapper of the tokens, could come later as a MAY output in a minor version of
+  this base, together with its build in the reference pipeline; until then products wrap
+  `ts/tokens.ts` or `css/tokens.css` in their framework themselves.
 - **Own contrast levels or methods.** `AAA` covers stricter needs; other methods (APCA) are not a
   stable standard yet.
 - **Ordering of own scales.** Own scale steps are not checked for order; declaring the order of

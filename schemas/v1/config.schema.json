@@ -132,6 +132,12 @@
                 "minLength": 1,
                 "default": "surface.default",
                 "description": "Opaque token a translucent background is composited over."
+              },
+              "minimum": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 21,
+                "description": "Own minimum ratio of this pair, such as 7 for body text; never below the minimum of the level for its kind."
               }
             }
           }
@@ -174,8 +180,7 @@
           "compose",
           "android",
           "flutter",
-          "icons",
-          "react"
+          "icons"
         ]
       },
       "allOf": [

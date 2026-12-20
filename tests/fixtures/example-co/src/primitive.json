@@ -177,6 +177,32 @@
         "$description": "Green 700"
       }
     },
+    "amber": {
+      "300": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9882,
+            0.8275,
+            0.302
+          ],
+          "hex": "#fcd34d"
+        },
+        "$description": "Amber 300"
+      },
+      "700": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.7059,
+            0.3255,
+            0.0353
+          ],
+          "hex": "#b45309"
+        },
+        "$description": "Amber 700"
+      }
+    },
     "violet": {
       "300": {
         "$value": {

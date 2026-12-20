@@ -6,6 +6,28 @@
 | Recommended (SHOULD) | Light and dark (required for native apps); high contrast and colour-vision variants; a sparse `component` tier (tokens of UI components); elevation, opacity and layers; breakpoints and layout grid for screen products; icon rules including mirroring for right-to-left; content guidelines; a contribution process; generated platform outputs |
 | Optional (MAY) | Density as a mode; several brands; dynamic colour; data-visualisation palettes; syntax and skeleton colours; a library of UI components; illustration; print values through `$extensions` |
 
+## What the check verifies
+
+The check gate MUST report every required content that the tokens and the resolver can show and
+that is missing, each as an error with a hint; a group means at least one semantic token in it:
+
+| Required content | Tokens or resolver |
+| --- | --- |
+| Colour roles | `surface.default`, `content.default`, `border.default`, the groups `action.*` and `brand.*` |
+| Intents | the groups `info.*`, `success.*`, `warning.*` and `danger.*` |
+| Focus | `border.focus`, `focus.width`, `focus.offset` |
+| Type | `font.body`; `text.body`, whose typography value carries the weight and line height |
+| Spacing and sizes | the group `space.*`; `size.target-min` |
+| Radii and border widths | the group `radius.*`; `border.width` |
+| Motion | the groups `duration.*` and `easing.*` |
+| Mode context | at least one modifier in the resolver |
+| Descriptions | a `$description` on every semantic token |
+
+Contrast rules are the configured contrast pairs, and the `on-` roles are checked for their fill
+and pair ([checks](checks.md)). Which roles a product uses as fills, the rule for reduced motion,
+versioning and the accessibility guidance are documentation that no token shows; the check does
+not verify them.
+
 ## Interaction contracts instead of UI components
 
 A UI component here is a building block of a product's interface, not a kit component of the

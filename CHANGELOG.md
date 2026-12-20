@@ -107,6 +107,23 @@ All notable changes to this repository are documented here. The format follows
 - Windows: files are written with LF line endings, stdout and stderr and the output of
   subprocesses are UTF-8, `npm` and `node` are found with `shutil.which` (`npm.cmd`), and Terrazzo
   gets file URLs for its tokens and output folder.
+- `ds.py check` enforces the required contents of `spec/contents.md`, listed there under "What
+  the check verifies": the colour roles `surface.default`, `content.default`, `border.default`,
+  `action` and `brand`, the intents `info`, `success`, `warning` and `danger`, focus colour, width
+  and offset, `font.body` and `text.body`, `space`, `size.target-min`, `radius`, `border.width`,
+  `duration` and `easing`, at least one modifier and a `$description` on every semantic token;
+  each missing one is an error with a hint.
+- An own minimum ratio per contrast pair (`minimum` in `contrast.pairs`, such as 7 for body
+  text), which raises the level's ratio and is an error below it.
+- `build --since` takes a name map for a first migration (a JSON file of old CSS variables or
+  token names and the new tokens they became), alone or next to the previous release: mapped
+  names count as renamed, not removed (still only in a major version when a previous release is
+  given), every new token must exist and the section Migration of the version's changelog entry
+  must name each old name with its new token on one line; `--since` may be given twice.
+- The fixture's brand release has an own brand role `x-loyalty` with its contrast pair
+  (`$extensions` `io.github.openconventions.contrast`: 4.5 against the background; brand-base,
+  decision 0027 of the project handbook), which the fixture's `x-loyalty.text` reads; brand
+  roles stay primitive tokens under `color.role`, which the name lint and the tiers accept.
 
 ### Changed
 
@@ -152,3 +169,11 @@ All notable changes to this repository are documented here. The format follows
 - The vendored release of common has the interface of checks with its trust model,
   `oc_release.py --help`, `verify` of several folders and `verify` reporting symbolic links in a
   release.
+- `ds.py init` writes the required contents too: next to the colours read from the brand's
+  roles, `border.default` and a text colour per intent from starter colours that reach 4.5 : 1 on
+  the brand's backgrounds (in `primitive.tokens.json`, with their contrast pairs), and starter
+  values for type (the brand's typeface), spacing, the minimum target size, radius, border width,
+  focus and motion, each marked for the organisation to change.
+- The output `react` is no longer in the configuration schema or in `spec/outputs.md`: it was never
+  built, and the MAY outputs are frozen; `spec/README.md` says that a React wrapper could come later
+  as a MAY output in a minor version of this base.

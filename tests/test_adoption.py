@@ -121,7 +121,7 @@ class Adoption(unittest.TestCase):
         self.assertEqual([(f["level"], f["where"]) for f in data["findings"]],
                          [("warning", "LICENSES/LicenseRef-Example-Co.txt")])
         code, out, err = run("check", ds_dir)
-        self.assertIn("2 permutation(s), 6 contrast pair(s): ok", out)
+        self.assertIn("2 permutation(s), 10 contrast pair(s): ok", out)
         self.assertIn("warning: LICENSES/LicenseRef-Example-Co.txt: still holds the placeholder", err)
         code, _, err = run("build", ds_dir)
         self.assertEqual(code, 0, err)
@@ -130,6 +130,29 @@ class Adoption(unittest.TestCase):
         self.assertEqual(code, 0, data)
         self.assertTrue((ds_dir / "dist" / "css" / "tokens.css").is_file())
         self.assertEqual(reuse_lint(ds_dir), "")
+
+    def test_init_writes_the_required_contents(self):
+        ds_dir = self.initialised()
+        tokens = json.loads((ds_dir / "src" / "semantic.tokens.json").read_text())
+        ids = {f"{group}.{name}" for group, names in tokens.items() for name in names
+               if not name.startswith("$")}
+        for name, _, _ in ds.REQUIRED:
+            if name.endswith(".*"):
+                self.assertTrue(any(i.startswith(name[:-1]) for i in ids), name)
+            else:
+                self.assertIn(name, ids)
+        self.assertEqual(tokens["font"]["body"]["$value"], ["Example Sans", "system-ui", "sans-serif"])
+        primitive = json.loads((ds_dir / "src" / "primitive.tokens.json").read_text())
+        self.assertIn(ds.STARTER, primitive["color"]["danger"]["dark"]["$description"])
+        dark = json.loads((ds_dir / "src" / "modes" / "dark.tokens.json").read_text())
+        self.assertEqual(dark["danger"]["text"]["$value"], "{color.danger.dark}")
+        # A starter text colour reaches 4.5 : 1 on any background, black or white at the latest.
+        for background in ("#ffffff", "#000000", "#767676", "#777777", "#0b1120", "#fff8e1",
+                           "#5b5b5b"):
+            rgb = [int(background[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+            for hue in ds.INIT_HUES.values():
+                self.assertGreaterEqual(ds.ratio(ds.starter_text(hue, rgb), rgb), 4.5,
+                                        (background, hue))
 
     def test_init_an_embedded_design_system(self):
         product = self.root / "product"
@@ -263,9 +286,10 @@ class Adoption(unittest.TestCase):
         ds_dir = self.initialised()
         semantic = ds_dir / "src" / "semantic.tokens.json"
         grey = {"colorSpace": "srgb", "components": [0.6, 0.6, 0.6], "hex": "#999999"}
+        token = {"$value": grey, "$description": "Grey"}
         edit(semantic, lambda d: (
-            d["content"].update({"x-note": {"$value": grey}, "muted": {"$value": grey}}),
-            d.update(error={"$type": "color", "default": {"$value": grey}})))
+            d["content"].update({"x-note": token, "muted": token}),
+            d.update(error={"$type": "color", "default": token})))
         edit(ds_dir / ds.CONFIG, lambda c: c["contrast"]["pairs"].append(
             {"foreground": "content.muted", "background": "surface.default"}))
         code, data = findings("check", ds_dir)

@@ -110,6 +110,27 @@
       "$description": "Error text"
     }
   },
+  "info": {
+    "$type": "color",
+    "text": {
+      "$value": "{color.blue.700}",
+      "$description": "Informational text"
+    }
+  },
+  "success": {
+    "$type": "color",
+    "text": {
+      "$value": "{color.green.700}",
+      "$description": "Success text"
+    }
+  },
+  "warning": {
+    "$type": "color",
+    "text": {
+      "$value": "{color.amber.700}",
+      "$description": "Warning text"
+    }
+  },
   "x-loyalty": {
     "$type": "color",
     "default": {
@@ -117,8 +138,8 @@
       "$description": "Loyalty programme fill"
     },
     "text": {
-      "$value": "{color.violet.600}",
-      "$description": "Loyalty programme text"
+      "$value": "{color.role.light.x-loyalty}",
+      "$description": "Loyalty programme text: the brand's own role x-loyalty"
     }
   },
   "shadow": {

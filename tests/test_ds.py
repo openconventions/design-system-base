@@ -136,12 +136,12 @@ class Pipeline(unittest.TestCase):
     def test_fixture_passes_the_check(self):
         code, out, err = run("check", FIXTURE)
         self.assertEqual(code, 0, err)
-        self.assertIn("4 permutation(s), 13 contrast pair(s): ok", out)
+        self.assertIn("4 permutation(s), 16 contrast pair(s): ok", out)
 
     def test_name_lint_reports_excluded_names_and_unknown_roles(self):
         ds_dir = self.copy()
         semantic = ds_dir / "src" / "semantic.json"
-        colour = {"$type": "color", "$value": "{color.gray.50}"}
+        colour = {"$type": "color", "$value": "{color.gray.50}", "$description": "A colour"}
         edit(semantic, lambda d: d.update(
             error={"default": colour}, surface={"floating": colour}, action={"x-glow": colour},
         ))
@@ -1115,6 +1115,142 @@ class Pipeline(unittest.TestCase):
         problems = ds.colour_problems({"permutations": [colours(fg=far)]})
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("hex #707070 does not match the components (#777777)", problems[0])
+
+    # required contents, own minima, name maps, brand roles, outputs
+
+    def test_the_required_contents_are_checked(self):
+        ds_dir = self.copy()
+        for mode in ("light", "dark"):
+            edit(ds_dir / "src" / "modes" / f"{mode}.json", lambda d: d.pop("info"))
+        edit(ds_dir / "src" / "semantic.json", lambda d: (
+            d.pop("border"), d["radius"]["control"].pop("$description")))
+        edit(ds_dir / ds.CONFIG, lambda c: c["contrast"].update(pairs=[
+            p for p in c["contrast"]["pairs"] if p["foreground"] != "info.text"]))
+        code, out, _ = run("check", ds_dir, "--json")
+        self.assertEqual(code, 1)
+        found = {(f["where"], f["message"]): f["hint"] for f in json.loads(out)["findings"]}
+        self.assertEqual(found, {
+            ("border.width", "missing: a design system needs the border width (spec/contents.md)"):
+                "add the token border.width to the set semantic",
+            ("info.*", "missing: a design system needs the colour of the intent info, at least one "
+                       "token under info (spec/contents.md)"):
+                "add a token such as info.text to the set semantic",
+            ("radius.control", "has no $description (spec/contents.md)"):
+                "add a $description to radius.control in the set semantic: what it is for",
+        })
+        modeless = {"modifiers": {}, "permutations": [{"input": {}, "tokens": {}}]}
+        problems = ds.required_problems(modeless)
+        self.assertEqual(len(problems), len(ds.REQUIRED) + 1)
+        self.assertIn("resolver: no modifier: a design system needs at least one mode context",
+                      problems[-1])
+        # spec/contents.md lists exactly the names the check requires.
+        contents = (ROOT / "spec" / "contents.md").read_text()
+        table = contents.split("## What the check verifies", 1)[1].split("\n## ", 1)[0]
+        listed = re.findall(r"`([a-z-]+(?:\.[a-z-]+|\.\*)+)`", table)
+        self.assertEqual(sorted(set(listed)), sorted(name for name, _, _ in ds.REQUIRED))
+
+    def test_a_contrast_pair_may_have_an_own_minimum(self):
+        grey = srgb("#767676")  # 4.54 : 1 on white
+        resolved = {"permutations": [colours(fg=grey, surface__default=srgb("#ffffff"))]}
+        pair = {"foreground": "fg", "background": "surface.default", "minimum": 7}
+        report, problems = ds.contrast(resolved, {"contrast": {"pairs": [pair]}})
+        self.assertEqual(report["pairs"][0]["minimum"], 7)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertEqual(problems[0].message, "4.54 : 1 is below 7 : 1 (text, own minimum)")
+        self.assertIn("the pair's own minimum in design-system.json", problems[0].hint)
+        # Never below the level's minimum: 4 for text at AA is an error, 4 for non-text is fine.
+        low = [{**pair, "minimum": 4}, {**pair, "kind": "non-text", "minimum": 4}]
+        problems = ds.minimum_problems({"contrast": {"level": "AA", "pairs": low}})
+        self.assertEqual([(p.where, p.message) for p in problems],
+                         [("design-system.json#/contrast/pairs/0/minimum",
+                           "4 : 1 is below the AA minimum 4.5 : 1 (text)")])
+        ds_dir = self.copy()
+        edit(ds_dir / ds.CONFIG, lambda c: c["contrast"]["pairs"][0].update(minimum=7))
+        edit(ds_dir / ds.CONFIG, lambda c: c["contrast"]["pairs"][2].update(minimum=7))
+        code, out, _ = run("check", ds_dir, "--json")
+        self.assertEqual(code, 1)
+        errors = [f["where"] for f in json.loads(out)["findings"] if f["level"] == "error"]
+        self.assertTrue(errors, out)
+        self.assertTrue(all(w.startswith("content.muted on surface.default") for w in errors), errors)
+        edit(ds_dir / ds.CONFIG, lambda c: c["contrast"]["pairs"][0].update(minimum=3))
+        code, out, _ = run("check", ds_dir, "--json")
+        self.assertEqual(json.loads(out)["findings"][0]["where"],
+                         "design-system.json#/contrast/pairs/0/minimum")
+        schema = json.loads((ROOT / "schemas" / "v1" / "config.schema.json").read_text())
+        config = json.loads((FIXTURE / ds.CONFIG).read_text())
+        config["contrast"]["pairs"][0]["minimum"] = 22
+        self.assertTrue(list(ds.Draft202012Validator(schema).iter_errors(config)))
+
+    def test_build_since_takes_a_name_map_for_a_first_migration(self):
+        ds_dir = self.copy()
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["radius"].update(
+            overlay=d["radius"].pop("panel")))
+        names = ds_dir.parent / f"{ds_dir.name}-names.json"
+        names.write_text(json.dumps({"radius.panel": "radius.overlay",
+                                     "--card-radius": "radius.overlay"}))
+        out = ds_dir / "next"
+        # A first migration: no previous release, the map alone needs migration notes.
+        code, data, _ = run("build", ds_dir, "--out", out, "--since", names, "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual([f["message"] for f in json.loads(data)["findings"]],
+                         ["the entry of 1.0.0 has no migration notes, which the name map needs"])
+        changelog = ds_dir / "CHANGELOG.md"
+        changelog.write_text(changelog.read_text() + "\n### Migration\n\n"
+                             "- `radius.panel` → `radius.overlay`.\n- `--card-radius`: see above.\n")
+        code, data, _ = run("build", ds_dir, "--out", out, "--since", names, "--json")
+        self.assertEqual([(f["where"], f["message"]) for f in json.loads(data)["findings"]],
+                         [("CHANGELOG.md", "the section Migration of 1.0.0 does not name "
+                           "--card-radius with radius.overlay on one line")])
+        changelog.write_text(changelog.read_text().replace(
+            "- `--card-radius`: see above.", "- `--card-radius` becomes `--ds-radius-overlay` "
+            "(radius.overlay)."))
+        code, _, err = run("build", ds_dir, "--out", out, "--since", names)
+        self.assertEqual(code, 0, err)
+        # With the previous release: renamed, not removed, but still only in a major version.
+        code, data, _ = run("build", ds_dir, "--out", out, "--since", self.dist, "--since", names,
+                            "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual([(f["where"], f["message"]) for f in json.loads(data)["findings"]],
+                         [("radius.panel", "renamed to radius.overlay since 1.0.0 without a "
+                           "major version")])
+        (ds_dir / "VERSION").write_text("2.0.0\n")
+        changelog.write_text(changelog.read_text().replace("## [1.0.0] - 2026-01-15", "## [2.0.0]"))
+        code, _, err = run("build", ds_dir, "--out", out, "--since", self.dist, "--since", names)
+        self.assertEqual(code, 0, err)
+        # A map to a token the release does not have, and usage errors.
+        names.write_text(json.dumps({"radius.panel": "radius.panel"}))
+        code, data, _ = run("build", ds_dir, "--out", out, "--since", names, "--json")
+        self.assertIn(("--since: radius.panel", "is mapped to radius.panel, which this release "
+                       "does not have"),
+                      [(f["where"], f["message"]) for f in json.loads(data)["findings"]])
+        for bad in ([], {"old name": "radius.overlay"}, {"radius.panel": 1}):
+            names.write_text(json.dumps(bad))
+            self.assertEqual(run("build", ds_dir, "--out", out, "--since", names)[0], 2, bad)
+        names.write_text(json.dumps({"radius.panel": "radius.overlay"}))
+        self.assertEqual(run("build", ds_dir, "--out", out, "--since", names, "--since",
+                             names)[0], 2, "one name map at most")
+
+    def test_a_design_system_reads_own_brand_roles(self):
+        # The brand release has an own role x-loyalty per context (brand-base, decision 0027 of
+        # the project handbook); x-loyalty.text reads it like any brand role.
+        brand = json.loads((FIXTURE / "external" / "brand" / "tokens" / "tokens.json").read_text())
+        self.assertIn("x-loyalty", brand["color"]["role"]["dark"])
+        tokens = json.loads(self.read("json/tokens.json"))
+        for permutation in tokens["permutations"]:
+            self.assertEqual(permutation["tokens"]["x-loyalty.text"]["$value"]["hex"],
+                             "#7c3aed" if permutation["input"]["colorScheme"] == "light"
+                             else "#c4b5fd")
+            self.assertFalse([i for i in permutation["tokens"] if i.startswith("color.")],
+                             "brand roles stay primitive")
+        self.assertEqual(ds.name_problems("x-loyalty.text", VOCABULARY), [])
+
+    def test_only_the_outputs_of_this_base_are_configured(self):
+        schema = json.loads((ROOT / "schemas" / "v1" / "config.schema.json").read_text())
+        config = json.loads((FIXTURE / ds.CONFIG).read_text())
+        config["outputs"].append("react")
+        errors = list(ds.Draft202012Validator(schema).iter_errors(config))
+        self.assertEqual([e.validator for e in errors], ["enum"], "react is no output (frozen)")
+        self.assertNotIn("react", (ROOT / "spec" / "outputs.md").read_text().split("## Configuration")[0])
 
     # platforms
 

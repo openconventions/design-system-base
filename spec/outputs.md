@@ -21,7 +21,10 @@ live in `dist/<platform>/` and are listed in the manifest.
 | `tailwind/theme.css` | MAY | Tailwind v4 theme with the default palette switched off. |
 | `adapters/shadcn.css` | MAY | shadcn variables mapped to `--ds-*`. |
 | `swift/`, `compose/`, `android/`, `flutter/` | MAY | Native outputs. |
-| `icons/`, `react/` | MAY | The organisation's icons in `currentColor`, the brand mark, status symbols; an optional React wrapper. |
+| `icons/` | MAY | The organisation's icons in `currentColor`, the brand mark, status symbols. |
+
+The MAY outputs are frozen; where a further one, such as a React wrapper, could come later is
+said under [extension points](README.md#extension-points).
 
 Breakpoints are data (JSON, TypeScript, Tailwind), not CSS variables, because media queries cannot
 read variables. Platform differences go through the `platform` modifier, not through new roles.
@@ -41,7 +44,7 @@ read variables. Platform differences go through the `platform` modifier, not thr
   "contrast": {
     "level": "AA",
     "pairs": [
-      { "foreground": "content.default", "background": "surface.default" },
+      { "foreground": "content.default", "background": "surface.default", "minimum": 7 },
       { "foreground": "action.text", "background": "surface.default" },
       { "foreground": "border.input", "background": "surface.default", "kind": "non-text" }
     ]
@@ -64,7 +67,9 @@ read variables. Platform differences go through the `platform` modifier, not thr
   semantic version in the `VERSION` file next to it, the only version source of the release.
 - `systemSettings` lets own contexts follow a system setting (see [modes](modes.md)).
 - A contrast pair's `kind` sets the ratio (see [checks](checks.md)); `over` names the opaque token a
-  translucent background is composited over (default `surface.default`).
+  translucent background is composited over (default `surface.default`); `minimum` is an own
+  minimum ratio of the pair, such as 7 for body text, never below the level's minimum for its
+  kind.
 - `outputs` lists what the build writes; `json` and `contrast` are always required.
   `json/fonts.json`, `css/fonts.css` and `brand/RIGHTS.md` are not configured: they are written
   whenever the brand release ships font files.
@@ -89,28 +94,32 @@ python3 external/design-system-base/tools/ds.py check .
 python3 external/design-system-base/tools/ds.py build .
 python3 external/design-system-base/tools/ds.py build . --check
 python3 external/design-system-base/tools/ds.py build . --since ../previous-dist
+python3 external/design-system-base/tools/ds.py build . --since names.json
 ```
 
 `init` writes a minimal design system with the given `--licence` and `--copyright` on the
 vendored brand release (`--brand`, by default `external/brand/`, or `../dist/brand/` with
 `--embedded`) that `check` and `build` pass at once:
 the configuration, `VERSION`, a resolver with the sets `brand`, `primitive` and `semantic` and
-the modifier `colorScheme`, semantic tokens read from the brand's roles with their contrast
-pairs in `.tokens.json` files, `CHANGELOG.md` with an entry for `VERSION`, `extensions.md`, the
-licence texts in `LICENSES/` (a placeholder for a text it does not ship, which `check` warns
-about), `REUSE.toml`, `.gitignore`, `.gitattributes` (`* text=auto eol=lf`) and a section
-"Commands" in `AGENTS.md` (written, or appended to one without it). It never replaces a file and
-refuses a folder that holds more than `external/` (and, embedded, `brand/`, `VERSION` and
-`CHANGELOG.md`) unless `--force` adds the missing files only.
+the modifier `colorScheme`, semantic tokens in `.tokens.json` files with the
+[required contents](contents.md#what-the-check-verifies) and their contrast pairs (the colours
+read from the brand's roles, starter values for the rest, and starter colours of the intents
+computed to reach 4.5 : 1 on the brand's backgrounds, each marked for the organisation to
+change), `CHANGELOG.md` with an entry for `VERSION`, `extensions.md`, the licence texts in
+`LICENSES/` (a placeholder for a text it does not ship, which `check` warns about), `REUSE.toml`,
+`.gitignore`, `.gitattributes` (`* text=auto eol=lf`) and a section "Commands" in `AGENTS.md`
+(written, or appended to one without it). It never replaces a file and refuses a folder that
+holds more than `external/` (and, embedded, `brand/`, `VERSION` and `CHANGELOG.md`) unless
+`--force` adds the missing files only.
 
 `install` is the only step that needs network. `check` verifies the vendored base against its
 manifest and runs every check of [checks](checks.md); `build` runs them and writes the release
 with `manifest.json` and `SHA256SUMS` into `--out`, by default into `dist/` next to
 `design-system.json` (separate) or `dist/design-system/` of the product (embedded); `--check`
 rebuilds in a temporary folder and fails if that folder differs, and `--since` compares with a
-previous release ([versions](checks.md#versions)). `build` replaces only a missing or empty
-folder or an earlier release of the same name, and never one that is, contains or lies inside the
-sources, the brand release or the base.
+previous release, a name map of a first migration or both ([versions](checks.md#versions)).
+`build` replaces only a missing or empty folder or an earlier release of the same name, and never
+one that is, contains or lies inside the sources, the brand release or the base.
 
 Every command prints its findings as text lines for people (`<level>: <where>: <message>` and an
 indented `hint:`), or with `--json` as one JSON object, with the exit codes of the shared

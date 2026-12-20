@@ -291,5 +291,15 @@
         }
       }
     }
+  },
+  "border": {
+    "width": {
+      "$type": "dimension",
+      "$value": {
+        "value": 1,
+        "unit": "px"
+      },
+      "$description": "Width of borders"
+    }
   }
 }

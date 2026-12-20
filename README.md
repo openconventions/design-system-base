@@ -45,7 +45,9 @@ pinned Terrazzo. `install` is the only step that needs network.
 
 `init` writes `design-system.json`, `VERSION` 0.1.0 with its entry in `CHANGELOG.md`, a resolver
 with the sets `brand`, `primitive` and `semantic` and the modifier `colorScheme` (`dark` only if
-the brand has a dark context), semantic tokens read from the brand's roles, `extensions.md`,
+the brand has a dark context), semantic tokens with the
+[required contents](spec/contents.md#what-the-check-verifies) (colours read from the brand's
+roles, starter values for the rest, to be changed), `extensions.md`,
 `LICENSES/`, `REUSE.toml`, `.gitignore`, `.gitattributes` and a section "Commands" in
 `AGENTS.md`. It never replaces a file and refuses a folder that is not empty unless `--force`
 adds the missing files only. A licence text `init` does not ship (always for `LicenseRef-…`) is a
@@ -82,8 +84,10 @@ Everything beyond the steps above is optional and goes where the
   modifiers, with own system settings;
 - further [outputs](spec/outputs.md) (`ts`, `catalog`), the contrast level `AAA` and the CSS
   `prefix`;
+- an own minimum ratio per contrast pair (`minimum`, such as 7 for body text);
 - `$deprecated` on tokens before a major version removes them, checked with
-  `build --since <previous dist>` ([versions](spec/checks.md#versions)).
+  `build --since <previous dist>`, and a name map for a first migration
+  (`build --since <names>.json`, [versions](spec/checks.md#versions)).
 
 A complete example is the fictional Example Co in
 [`tests/fixtures/example-co/`](tests/fixtures/example-co/design-system.json).
