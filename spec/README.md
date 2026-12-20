@@ -5,14 +5,17 @@ the products that use it: semantic tokens with one vocabulary, modes, generated 
 platform, base styles and interaction contracts.
 
 The conformance language of the [handbook specification][handbook-spec] applies: BCP 14 key words
-in capitals are normative.
+in capitals are normative. Terms such as placement, mode, modifier, context, permutation, surface,
+variant and UI component have one meaning across Open Conventions, defined in the
+[glossary][glossary].
 
 [handbook-spec]: https://github.com/openconventions/handbook-base/blob/main/spec/README.md
+[glossary]: https://github.com/openconventions/handbook-base/blob/main/spec/glossary.md
 
 ## Principles
 
 - **Token-first.** Tokens in the [DTCG format 2025.10][dtcg], modes through the
-  [DTCG resolver module][resolver]. A component library is optional.
+  [DTCG resolver module][resolver]. A library of UI components is optional.
 - **One vocabulary.** Every design system uses the same role names; each uses the subset it needs
   and may add its own roles with a prefix.
 - **Outcomes, not techniques.** The specification asks for results (modes switch by selector and
@@ -28,8 +31,9 @@ in capitals are normative.
 1. [Contents](contents.md): what a design system must, should and may define.
 2. [Vocabulary](vocabulary.md): role names, scales and the extension rule.
 3. [Modes](modes.md): modifiers, nesting and accent overrides.
-4. [Outputs](outputs.md): files per platform and the profiles "separate" and "embedded".
+4. [Outputs](outputs.md): files per platform and the placements "separate" and "embedded".
 5. [Checks and versions](checks.md): contrast, naming, reproducibility and versioning.
+6. [Products](products.md) (informative): how front-end developers use the tokens.
 
 The vocabulary in machine-readable form lives in [`vocabulary/v1.json`](../vocabulary/v1.json),
 schemas in [`schemas/v1/`](../schemas/v1/).
@@ -42,8 +46,8 @@ A design system specialises this base with the six steps of the
 | Step | In a design system |
 | --- | --- |
 | Vocabulary and schema | [`vocabulary/v1.json`](../vocabulary/v1.json) and [`config.schema.json`](../schemas/v1/config.schema.json). |
-| Selection | The roles it needs from the vocabulary; reserved modifiers and their contexts; the outputs; the profile `separate` or `embedded`. |
-| Parameters with defaults | Contrast `level` (`AA`), a pair's `kind` (`text`) and `over` (`surface.default`), the CSS `prefix` (`ds`), the `profile` (`separate`); units, scales and values are its own. |
+| Selection | The roles it needs from the vocabulary; reserved modifiers and their contexts; the outputs; the placement `separate` or `embedded`. |
+| Parameters with defaults | Contrast `level` (`AA`), a contrast pair's `kind` (`text`) and `over` (`surface.default`), the CSS `prefix` (`ds`), the `placement` (`separate`); units, scales and values are its own. |
 | Own additions with `x-` | Categories, roles, variants, states and scale steps ([vocabulary](vocabulary.md#own-roles)); own modifiers and own contexts of reserved ones, with own system settings ([modes](modes.md#switching-and-nesting)); each listed with a reason in `extensions.md`. Data outside the vocabulary, such as print values, goes into DTCG `$extensions`. |
 | Deviation with a reason | None: the contrast ratios come from WCAG 2.2 and the other checks keep outputs consistent; a need the vocabulary misses is an own name, not a deviation. |
 | A built release referenced instead of copied | Products take `dist/` with its manifest, `SHA256SUMS`, licences and `REUSE.toml` ([outputs](outputs.md)) and never copy values. |

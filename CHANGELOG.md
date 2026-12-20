@@ -10,22 +10,24 @@ All notable changes to this repository are documented here. The format follows
 
 - Repository scaffold: dev shell, check gate, licences (REUSE), agent instructions.
 - Specification 0.1.0 (draft): contents, vocabulary, modes, outputs, checks and versions.
-- The vocabulary as data (`vocabulary/v1.json`) and the JSON Schema v1 of the configuration.
+- The vocabulary as data (`vocabulary/v1.json`, without a version of its own: the base
+  release's version is the only one) and the JSON Schema v1 of the configuration.
 - Offline validation of every specification example against its schema.
-- Reference pipeline `tools/ds.py`: `install` puts the pinned Terrazzo into `.ds-tools/` of a
-  design system (instead of copying package files to its root); `check` verifies the vendored
-  base and brand release (including the brand manifest's `brand`, `fonts` with their style and
-  weight, and `RIGHTS.md`) and every brand release a `brand` modifier reads, validates the
-  configuration and `VERSION`, lints token names (lower-case ASCII segments) and modifiers against
-  the vocabulary, refuses token names that collide in CSS or flat values, checks that
-  every colour has an sRGB value, checks every `content.on-<x>` for its fill and pair, contrast in
-  every permutation with alpha compositing and the scales; `build` writes `json/tokens.json`,
-  `json/contrast.json`, `css/tokens.css`, `ts/tokens.ts`, `json/fonts.json` and `css/fonts.css`
-  with the shipped font files and the brand's `brand/RIGHTS.md`, and `catalog/index.html` (type
-  specimen in the brand fonts, default permutation, values escaped for CSS and HTML) with a
-  manifest validated against the handbook-base schema and `SHA256SUMS`; it replaces only an empty
-  folder or an earlier release of the same name and never the sources, the brand release or the
-  base; `build --check` compares a fresh build. Terrazzo warnings are passed on.
+- Reference pipeline `tools/ds.py`: `install` puts the pinned Terrazzo into `.ds-tools/` of a design
+  system (instead of copying package files to its root); `check` verifies the vendored base and
+  brand release (including the brand manifest's `brand`, `fonts` with their style and weight, and
+  `RIGHTS.md`) and every brand release a `brand` modifier reads, validates the configuration and
+  `VERSION`, lints token names (lower-case ASCII segments) and modifiers against the vocabulary,
+  refuses token names that collide in CSS or flat values, checks that every colour has an sRGB
+  value, checks every `content.on-<x>` for its fill and pair, contrast in every permutation with
+  alpha compositing (from the shipped `hex` when given, which must match the sRGB components within
+  one step, as in brand-base) and the scales; `build` writes `json/tokens.json`,
+  `json/contrast.json`, `css/tokens.css`, `ts/tokens.ts`, `json/fonts.json` and `css/fonts.css` with
+  the shipped font files and the brand's `brand/RIGHTS.md`, and `catalog/index.html` (type specimen
+  in the brand fonts, default permutation, values escaped for CSS and HTML) with a manifest
+  validated against the handbook-base schema and `SHA256SUMS`; it replaces only an empty folder or
+  an earlier release of the same name and never the sources, the brand release or the base; `build
+  --check` compares a fresh build. Terrazzo warnings are passed on.
 - Terrazzo 2.11.0 pinned in `package.json` and `package-lock.json`; `ds.py` checks the exact
   version of every Terrazzo package; Node.js in the dev shell.
 - `scripts/build` writes `dist/`, the release of this base for vendoring, with the release
@@ -57,7 +59,9 @@ All notable changes to this repository are documented here. The format follows
   copyright is one non-blank line or a list of them for several holders, as in brand-base, and
   `REUSE.toml` names every holder;
   `scripts/build` puts the Apache-2.0 and CC-BY-4.0 texts and a `REUSE.toml` into `dist/`.
-- Embedded profile: one version source `design/VERSION`; the design system reads the embedded
+- Placement `separate` or `embedded` (`placement` in `design-system.json`; the old name
+  `profile` is still read with a warning to rename it, both at once are an error). Embedded: one
+  version source `design/VERSION`; the design system reads the embedded
   brand built into the product's `dist/brand/` (also in a `brand` modifier) and is built into the
   product's `dist/design-system/`; `ds.py check` requires an embedded design system in `design/`.
 - `ds.py build` without `--out` builds into `dist/` (separate) or the product's
@@ -66,20 +70,43 @@ All notable changes to this repository are documented here. The format follows
   release that `check` and `build` pass at once (configuration,
   `VERSION` 0.1.0, a resolver with the sets `brand`, `primitive` and `semantic` and the modifier
   `colorScheme`, with `dark` only for a brand with a dark context, semantic tokens read from the
-  brand's roles with their contrast pairs, `extensions.md`, the licence texts in `LICENSES/` with
-  a placeholder for a text it does not ship, `REUSE.toml` with `precedence = "closest"` and the
-  `.gitignore` line for `.ds-tools/`); `--licence` and `--copyright` are required, as in the
+  brand's roles with their contrast pairs in `.tokens.json` files, `CHANGELOG.md` with an entry
+  for `VERSION`, `extensions.md`, the licence texts in `LICENSES/` with a placeholder for a text
+  it does not ship, `REUSE.toml` with `precedence = "closest"`, the `.gitignore` line for
+  `.ds-tools/`, `.gitattributes` with `* text=auto eol=lf` and a section "Commands" in
+  `AGENTS.md`, written or appended once); `--licence` and `--copyright` are required, as in the
   `init` of the other bases, and `--name`, `--title`, `--brand`, `--embedded` and `--force`
   (missing files only) optional; it never replaces a file.
   `check` warns about a licence text that is still the placeholder.
 - `--json` for `init`, `install`, `check` and `build` (also `--check`): one JSON object on stdout
   in the findings format shared by the Open Conventions tools (level, where, message and a hint
   for every error an adopter can fix), with exit code 0 without errors, 1 with errors and 2 for a
-  usage error or when the tool could not run; the text output stays as it was. The findings
-  schema of handbook-base is vendored and shipped in `dist/schemas/handbook-base/v1/`; the tests
-  validate the output against it offline.
-- README: the minimal path first, then the optional extension points, with the adoption skill of
-  handbook-base for agents.
+  usage error or when the tool could not run; paths in findings are relative to the target
+  folder where possible (`../` for the product of an embedded design system), and a usage error
+  names `ds.py` or `ds.py <command>` as `where`. Without `--json`, every finding is one line
+  `<level>: <where>: <message>` on stderr with an indented `hint:` line, as the tooling contract of
+  handbook-base describes, usage errors of the command line included. The findings schema of
+  handbook-base is vendored and shipped in `dist/schemas/handbook-base/v1/`; the tests validate
+  the output against it offline.
+- README: who it is for and what one gets, the requirements (Python 3.11+ with `jsonschema` 4.18+,
+  Node.js 20.12+), the steps by hand, then the agent path with the adoption skill of handbook-base,
+  then the optional extension points; the terms link the glossary of handbook-base.
+- `spec/products.md` for front-end developers: both forms of the token grammar, the mapping from
+  the brand's roles to design-system tokens, a page that uses `css/tokens.css` with `data-theme`,
+  and why the prefix is `--ds-` and how two design systems on one page avoid collisions.
+- Deprecation that reaches products: `deprecated` (`{name: replacement}`) in the vocabulary, with
+  a warning in `check` for a token that uses such a name; a token's `$deprecated` stays in
+  `json/tokens.json` and becomes `@deprecated` in `ts/tokens.ts` and a comment in
+  `css/tokens.css`; `build --since <previous dist>` fails for a token removed without a major
+  version (a minor before 1.0.0) or without a `$deprecated` in the previous release, and for a
+  major version without a section Migration in its changelog entry.
+- `check` and `build` require an entry for `VERSION` in `CHANGELOG.md` next to it.
+- Help texts for every command and argument of `ds.py`.
+- `dist/` carries `VERSION`, `CHANGELOG.md` and `spec/`, so a vendored release has its
+  documentation.
+- Windows: files are written with LF line endings, stdout and stderr and the output of
+  subprocesses are UTF-8, `npm` and `node` are found with `shutil.which` (`npm.cmd`), and Terrazzo
+  gets file URLs for its tokens and output folder.
 
 ### Changed
 

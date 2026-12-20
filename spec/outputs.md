@@ -35,7 +35,7 @@ read variables. Platform differences go through the `platform` modifier, not thr
   "title": "Example Co design system",
   "licence": "LicenseRef-Example-Co",
   "copyright": "2026 Example Co",
-  "profile": "separate",
+  "placement": "separate",
   "brand": "external/brand/",
   "resolver": "src/example.resolver.json",
   "contrast": {
@@ -52,6 +52,8 @@ read variables. Platform differences go through the `platform` modifier, not thr
 
 - `name` is the release name `<owner>/<repository>` used in the manifest; `title` the display
   name.
+- `placement` is `separate` (default) or `embedded` ([placement](#placement)). Its old name
+  `profile` is still read, with a warning to rename it; both at once are an error.
 - `licence` is the licence of the release, one SPDX licence identifier or `LicenseRef-…` (no
   expression); its text is `LICENSES/<licence>.txt` of the design system's repository (the
   product's root for an embedded design system). `copyright` is the release's
@@ -61,7 +63,7 @@ read variables. Platform differences go through the `platform` modifier, not thr
 - Paths (`brand`, `resolver`) are relative to `design-system.json`; the release version is the
   semantic version in the `VERSION` file next to it, the only version source of the release.
 - `systemSettings` lets own contexts follow a system setting (see [modes](modes.md)).
-- A pair's `kind` sets the ratio (see [checks](checks.md)); `over` names the opaque token a
+- A contrast pair's `kind` sets the ratio (see [checks](checks.md)); `over` names the opaque token a
   translucent background is composited over (default `surface.default`).
 - `outputs` lists what the build writes; `json` and `contrast` are always required.
   `json/fonts.json`, `css/fonts.css` and `brand/RIGHTS.md` are not configured: they are written
@@ -70,10 +72,11 @@ read variables. Platform differences go through the `platform` modifier, not thr
 
 ## Reference pipeline
 
-The base release ships `tools/ds.py` (Python 3 with `jsonschema`) and pins Terrazzo in
-`package.json` and `package-lock.json`. `ds.py install` copies those two files into `.ds-tools/`
-of the design system and runs `npm ci --ignore-scripts` (Node.js) there, so neither the vendored
-base nor a product's own `package.json` is touched. `.ds-tools/` is git-ignored (`install` writes
+The base release ships `tools/ds.py` (Python 3.11 or later with `jsonschema` 4.18 or later) and
+pins Terrazzo in `package.json` and `package-lock.json`, which needs Node.js 20.12 or later.
+`ds.py install` copies those two files into `.ds-tools/` of the design system and runs
+`npm ci --ignore-scripts` there, so neither the vendored base nor a product's own `package.json`
+is touched. `.ds-tools/` is git-ignored (`install` writes
 a `.gitignore` into it). `ds.py` uses the Terrazzo next to the base or in `.ds-tools/`, never one
 further up, and refuses a `.ds-tools/` whose package files differ from the base's or whose
 Terrazzo packages have other versions than the pinned ones.
@@ -85,6 +88,7 @@ python3 external/design-system-base/tools/ds.py install .
 python3 external/design-system-base/tools/ds.py check .
 python3 external/design-system-base/tools/ds.py build .
 python3 external/design-system-base/tools/ds.py build . --check
+python3 external/design-system-base/tools/ds.py build . --since ../previous-dist
 ```
 
 `init` writes a minimal design system with the given `--licence` and `--copyright` on the
@@ -92,40 +96,46 @@ vendored brand release (`--brand`, by default `external/brand/`, or `../dist/bra
 `--embedded`) that `check` and `build` pass at once:
 the configuration, `VERSION`, a resolver with the sets `brand`, `primitive` and `semantic` and
 the modifier `colorScheme`, semantic tokens read from the brand's roles with their contrast
-pairs, `extensions.md`, the licence texts in `LICENSES/` (a placeholder for a text it does not
-ship, which `check` warns about), `REUSE.toml` and `.gitignore`. It never replaces a file and
-refuses a folder that holds more than `external/` (and, embedded, `brand/` and `VERSION`) unless
-`--force` adds the missing files only.
+pairs in `.tokens.json` files, `CHANGELOG.md` with an entry for `VERSION`, `extensions.md`, the
+licence texts in `LICENSES/` (a placeholder for a text it does not ship, which `check` warns
+about), `REUSE.toml`, `.gitignore`, `.gitattributes` (`* text=auto eol=lf`) and a section
+"Commands" in `AGENTS.md` (written, or appended to one without it). It never replaces a file and
+refuses a folder that holds more than `external/` (and, embedded, `brand/`, `VERSION` and
+`CHANGELOG.md`) unless `--force` adds the missing files only.
 
 `install` is the only step that needs network. `check` verifies the vendored base against its
 manifest and runs every check of [checks](checks.md); `build` runs them and writes the release
 with `manifest.json` and `SHA256SUMS` into `--out`, by default into `dist/` next to
 `design-system.json` (separate) or `dist/design-system/` of the product (embedded); `--check`
-rebuilds in a temporary folder and fails if that folder differs. `build` replaces only a missing
-or empty folder or an earlier release of the same name, and never one that is, contains or lies
-inside the sources, the brand release or the base.
+rebuilds in a temporary folder and fails if that folder differs, and `--since` compares with a
+previous release ([versions](checks.md#versions)). `build` replaces only a missing or empty
+folder or an earlier release of the same name, and never one that is, contains or lies inside the
+sources, the brand release or the base.
 
-With `--json`, every command prints exactly one JSON object to stdout, in the findings format
-shared by the Open Conventions tools (`findings.schema.json` of handbook-base, shipped in
-`schemas/handbook-base/v1/` of the release): `tool`, `version` (of the base), `command`, `target`, `ok`
-and `findings`, each with a `level` (`error`, `warning` or `note`), `where`, `message` and, for
-every error an adopter can fix, a `hint`. The exit code is 0 without errors, 1 when errors were
-found and 2 for a usage error or when the tool could not run (no Terrazzo, Node.js or npm, an
-unreadable configuration, a base that differs from its manifest). Without `--json` the findings
-are printed as text to stderr.
+Every command prints its findings as text lines for people (`<level>: <where>: <message>` and an
+indented `hint:`), or with `--json` as one JSON object, with the exit codes of the shared
+[tooling contract][tooling]; the release ships the findings schema in
+`schemas/handbook-base/v1/`. Files are written with LF line endings and the output is UTF-8 on
+every platform; `ds.py` finds `npm` and `node` on `PATH` (also `npm.cmd` on Windows) and passes
+file URLs to Terrazzo.
 
-## Profiles
+[tooling]: https://github.com/openconventions/handbook-base/blob/main/spec/tooling.md
+
+## Placement
+
+A design system is placed in one of two ways:
 
 - **Separate:** a repository `design-system` of its own that vendors the brand release and is
   consumed by products; its files live in `src/` and `design-system.json` at the root.
-- **Embedded:** inside the one product that uses it, in `design/tokens.json`,
-  `design/<name>.resolver.json` and `design/design-system.json` (`"profile": "embedded"`), next to
-  an embedded brand in `design/brand/`; built with the same tooling and the same checks. The
-  embedded brand and design system take their version from the one file `design/VERSION`, never
-  from a version of the product. The embedded brand is built first into the product's
-  `dist/brand/`; the design system reads that built release (`"brand": "../dist/brand/"`, verified
-  against its manifest like a vendored one) and is built into the product's `dist/design-system/`.
-  Its licence text lives in the product's `LICENSES/`. A brand that several products share stays
-  separate and is vendored, for example in `external/brand/`.
+- **Embedded:** inside the one product that uses it, in `design/design-system.json`
+  (`"placement": "embedded"`), `design/<name>.resolver.json` and its token files such as
+  `design/semantic.tokens.json`, next to an embedded brand in `design/brand/`; built with the same
+  tooling and the same checks. The embedded brand and design system take their version from the
+  one file `design/VERSION`, with its entry in `design/CHANGELOG.md`, never from a version of the
+  product. The embedded brand is built first into the product's `dist/brand/`; the design system
+  reads that built release (`"brand": "../dist/brand/"`, verified against its manifest like a
+  vendored one) and is built into the product's `dist/design-system/`. Its licence text lives in
+  the product's `LICENSES/`. A brand that several products share stays separate and is vendored,
+  for example in `external/brand/`.
 
 A design system moves from embedded to separate when a second product needs it.

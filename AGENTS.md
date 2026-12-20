@@ -18,7 +18,8 @@ Tools come from the Nix dev shell (`nix develop` or direnv).
   standards, platforms and reference tools may be named.
 - The vocabulary fixes names, never values; do not add sizes, colours or breakpoint values to it.
 - `vocabulary/v1.json` and `schemas/v1/` are contracts: renaming or removing a name needs a new
-  major version and a `$deprecated` path first.
+  major version and first an entry in `deprecated` of the vocabulary (or a deprecated schema
+  field that is still read).
 - Requirements are outcomes (modes switch by selector and system setting), not techniques of one
   converter.
 - Every change goes into `CHANGELOG.md` under "Unreleased".

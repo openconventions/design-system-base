@@ -5,13 +5,14 @@
 A design system's check gate MUST verify:
 
 - that `design-system.json` validates against its schema, `VERSION` next to it holds a semantic
-  version, the text of its `licence` exists in `LICENSES/` of the repository, an embedded design
-  system lives in `design/` of its product, and the brand release (vendored, or built into the
-  product's `dist/brand/`) matches its manifest and carries the fields the pipeline reads
-  (`brand`, and when it ships font files `fonts`, each with a `style` of `normal` or `italic`, a
-  CSS weight, a `licence` and a `copyright`, the brand's `licence` with its text in `LICENSES/`, its
-  `copyright` and `RIGHTS.md`); a resolver set `brand` reads that release, and every context of a
-  `brand` modifier reads only brand releases of the repository that match their manifests;
+  version with an entry in `CHANGELOG.md` beside it, the text of its `licence` exists in `LICENSES/`
+  of the repository, an embedded design system lives in `design/` of its product, and the brand
+  release (vendored, or built into the product's `dist/brand/`) matches its manifest and carries the
+  fields the pipeline reads (`brand`, and when it ships font files `fonts`, each with a `style` of
+  `normal` or `italic`, a CSS weight, a `licence` and a `copyright`, the brand's `licence` with its
+  text in `LICENSES/`, its `copyright` and `RIGHTS.md`); a resolver set `brand` reads that release,
+  and every context of a `brand` modifier reads only brand releases of the repository that match
+  their manifests;
 - that the sources are valid DTCG 2025.10 and every reference resolves;
 - that every semantic token name belongs to the [vocabulary](vocabulary.md) or starts with `x-`
   (a category, or a role inside a known category), and that no excluded name (`accent`, `primary`,
@@ -28,8 +29,10 @@ A design system's check gate MUST verify:
   configured level: AA (default) text 4.5 : 1, large text and non-text 3 : 1; AAA text 7 : 1,
   large text 4.5 : 1, non-text 3 : 1. A translucent foreground is composited over the background,
   a translucent background first over the pair's `over` token (default `surface.default`), which
-  must be opaque. Ratios are computed in sRGB; a colour in another space needs its sRGB `hex`
-  fallback. A ratio is never rounded up;
+  must be opaque. Ratios are computed in sRGB from the value the release ships, as in brand-base:
+  the `hex` if given, which must match the sRGB components within one step per channel, else
+  the components; a colour in another space needs its sRGB `hex` fallback. A ratio is never
+  rounded up;
 - that scales are consistent: `space.<n>` strictly ascending with `n`; durations `instant`,
   `fast`, `base`, `slow` and sizes `control-small` … `control-large`, `icon-small` …
   `icon-large` not decreasing; the type ladder `display`, `title-1` … `title-3`, `body`,
@@ -47,4 +50,17 @@ they still keep copies, a drift test against the released JSON.
 | A new token, mode or output | minor |
 | A new value with the same meaning | patch |
 
-A value that breaks a contrast rule MUST fail the build; it is never released.
+Before 1.0.0 a minor version may break, as Semantic Versioning allows. A value that breaks a
+contrast rule MUST fail the build; it is never released.
+
+A token's DTCG `$deprecated` (`true` or the reason with its replacement) MUST reach products: it
+stays on the token in `json/tokens.json`, and the reference pipeline writes it as `@deprecated` in
+`ts/tokens.ts` and as a comment before the variable in `css/tokens.css`. The build SHOULD compare
+with the previous release (`ds.py build --since <previous dist>`) and fail for a token removed
+without a major version, or in a major version without a `$deprecated` in the previous release.
+
+The release notes of a version are its section in `CHANGELOG.md` ([Keep a Changelog
+1.1.0](https://keepachangelog.com/en/1.1.0/)); a major version MUST have a section `Migration`
+that says what products change ([releases][releases]).
+
+[releases]: https://github.com/openconventions/handbook-base/blob/main/spec/releases.md#changelog

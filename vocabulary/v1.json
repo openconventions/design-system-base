@@ -1,6 +1,5 @@
 {
-  "version": "0.1.0",
-  "description": "Role and scale names of the design-system vocabulary (spec/vocabulary.md). Names only, never values.",
+  "description": "Role and scale names of the design-system vocabulary (spec/vocabulary.md). Names only, never values. The version is the one of the base release that ships this file.",
   "ownPrefix": "x-",
   "excluded": [
     "accent",
@@ -9,6 +8,7 @@
     "error",
     "critical"
   ],
+  "deprecated": {},
   "intents": [
     "neutral",
     "brand",

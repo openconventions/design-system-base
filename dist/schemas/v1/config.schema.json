@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openconventions.github.io/design-system-base/schemas/v1/config.schema.json",
   "title": "Design-system configuration",
-  "description": "design-system.json at the root of a design-system repository or in design/ of a product (embedded profile).",
+  "description": "design-system.json at the root of a design-system repository or in design/ of the product that embeds it.",
   "type": "object",
   "required": [
     "name",
@@ -49,12 +49,21 @@
         }
       ]
     },
+    "placement": {
+      "enum": [
+        "separate",
+        "embedded"
+      ],
+      "default": "separate",
+      "description": "Where the design system lives: separate (its own repository) or embedded (in design/ of the one product that uses it)."
+    },
     "profile": {
       "enum": [
         "separate",
         "embedded"
       ],
-      "default": "separate"
+      "deprecated": true,
+      "description": "The old name of placement, still read; rename it to placement."
     },
     "prefix": {
       "type": "object",

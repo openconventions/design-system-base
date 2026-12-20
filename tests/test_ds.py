@@ -159,7 +159,7 @@ class Pipeline(unittest.TestCase):
         edit(high, lambda d: d["border"].update(input={"$value": "{color.gray.700}"}))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        misses = [line for line in err.splitlines() if line.startswith("contrast:")]
+        misses = [line for line in err.splitlines() if line.startswith("error:") and " on " in line]
         self.assertEqual(len(misses), 1, err)
         self.assertIn("border.input on surface.default [colorScheme=dark, contrast=high]", misses[0])
         self.assertIn("below 3.0 : 1 (non-text)", misses[0])
@@ -258,7 +258,7 @@ class Pipeline(unittest.TestCase):
             "shadow.raised": shadow, "x-glow.default": {"$type": "color", "$value": oklch},
         }}]})
         self.assertEqual(len(problems), 2, problems)
-        self.assertIn("colour: shadow.raised [default]: colour space 'oklch' without", problems[0])
+        self.assertIn("shadow.raised [default]: colour space 'oklch' without", problems[0])
         ds_dir = self.copy()
         edit(ds_dir / "src" / "modes" / "dark.json", lambda d: d.update(
             {"x-glow": {"$type": "color", "default": {"$value": oklch}}}))
@@ -266,7 +266,7 @@ class Pipeline(unittest.TestCase):
             {"x-glow": {"$type": "color", "default": {"$value": {**oklch, "hex": "#33aa99"}}}}))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1, "an oklch colour without hex outside contrast pairs fails")
-        self.assertIn("colour: x-glow.default [colorScheme=dark, contrast=standard]", err)
+        self.assertIn("error: x-glow.default [colorScheme=dark, contrast=standard]: colour space", err)
         self.assertNotIn("colorScheme=light", err)
 
     def brand_modifier(self, ds_dir, source):
@@ -612,7 +612,7 @@ class Pipeline(unittest.TestCase):
         finally:
             locked.chmod(0o700)
         self.assertEqual(code, 1)
-        self.assertIn(f"build: cannot replace {out}", err)
+        self.assertIn(f"error: {out}: cannot replace it: ", err)
 
     def test_builds_are_deterministic_and_check_detects_drift(self):
         other = Path(self.tmp.name) / "again"
@@ -668,7 +668,8 @@ class Pipeline(unittest.TestCase):
         self.assertIn("ds.py install", checked.stderr)
         (tools / "package-lock.json").write_text("{}\n")
         checked = self.run_vendored(base, "check", consumer)
-        self.assertIn("package-lock.json differs from the base's package-lock.json", checked.stderr)
+        self.assertIn("error: .ds-tools/package-lock.json: differs from the base's package-lock.json",
+                      checked.stderr)
         (base / "vocabulary" / "v1.json").write_text("{}\n")
         checked = self.run_vendored(base, "check", consumer)
         self.assertIn("vocabulary/v1.json: content differs from the manifest", checked.stderr)
@@ -832,13 +833,14 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / ds.CONFIG, lambda d: d.update(systemSettings=bad))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("systemSettings: colorScheme=dark: only an own modifier or an own context", err)
-        self.assertIn("systemSettings: x-transparency=full: the default context needs no", err)
-        self.assertIn("systemSettings: motion=reduced: no such modifier context", err)
+        at = "error: design-system.json#/systemSettings/"
+        self.assertIn(f"{at}colorScheme/dark: only an own modifier or an own context", err)
+        self.assertIn(f"{at}x-transparency/full: the default context needs no", err)
+        self.assertIn(f"{at}motion/reduced: no such modifier context", err)
         # No media feature switches two contexts: neither a fixed nor another own one.
-        self.assertIn("systemSettings: contrast=x-dim: (prefers-color-scheme: dark) already "
+        self.assertIn(f"{at}contrast/x-dim: (prefers-color-scheme: dark) already "
                       "switches colorScheme=dark", err)
-        self.assertIn("systemSettings: contrast=x-less: (prefers-reduced-transparency: "
+        self.assertIn(f"{at}contrast/x-less: (prefers-reduced-transparency: "
                       "no-preference) already switches x-transparency=full", err)
         edit(ds_dir / ds.CONFIG, lambda d: d.update(
             systemSettings={"x-transparency": {"reduced": "screen{} body"}}))
@@ -880,7 +882,7 @@ class Pipeline(unittest.TestCase):
         self.assertIn("licence MIT: no licence text", err)
         edit(ds_dir / ds.CONFIG, lambda d: (d.pop("licence"), d.update(licence="MIT OR Apache-2.0")))
         code, _, err = run("check", ds_dir)
-        self.assertIn("design-system.json: licence: 'MIT OR Apache-2.0' does not match", err)
+        self.assertIn("error: design-system.json#/licence: 'MIT OR Apache-2.0' does not match", err)
         edit(ds_dir / ds.CONFIG, lambda d: d.pop("licence"))
         code, _, err = run("check", ds_dir)
         self.assertIn("'licence' is a required property", err)
@@ -939,7 +941,7 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / ds.CONFIG, lambda d: d.update(copyright=["2026 Example Co", " "]))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("design-system.json: copyright:", err)
+        self.assertIn("error: design-system.json#/copyright:", err)
         edit(ds_dir / ds.CONFIG, lambda d: d.update(copyright="2026 Example Co"))
         rerelease(ds_dir / "external" / "brand", lambda m: m.update(copyright=[]))
         code, _, err = run("check", ds_dir)
@@ -950,7 +952,10 @@ class Pipeline(unittest.TestCase):
         for licence in ("Apache-2.0", "CC-BY-4.0"):
             self.assertEqual((base / "LICENSES" / f"{licence}.txt").read_bytes(),
                              (ROOT / "LICENSES" / f"{licence}.txt").read_bytes())
-        self.assertIn('path = "vocabulary/**"', (base / "REUSE.toml").read_text())
+        self.assertIn('path = ["vocabulary/**", "spec/**", "CHANGELOG.md"]', (base / "REUSE.toml").read_text())
+        # The release carries its documentation: version, changelog and specification.
+        for name in ("VERSION", "CHANGELOG.md", "spec/README.md", "spec/vocabulary.md"):
+            self.assertEqual((base / name).read_bytes(), (ROOT / name).read_bytes(), name)
         self.assertEqual(ds.oc_release.verify(base), [])
         self.assertEqual(reuse_lint(base), "")
 
@@ -964,12 +969,12 @@ class Pipeline(unittest.TestCase):
         (design / "external" / "brand").rename(product / "dist" / "brand")
         (design / "external").rmdir()
         (design / "LICENSES").rename(product / "LICENSES")
-        edit(design / ds.CONFIG, lambda d: d.update(profile="embedded", brand="../dist/brand/"))
+        edit(design / ds.CONFIG, lambda d: d.update(placement="embedded", brand="../dist/brand/"))
         edit(design / "src" / "example.resolver.json", lambda r: r["sets"]["brand"].update(
             sources=[{"$ref": "../../dist/brand/tokens/tokens.json"}]))
         return product, design
 
-    def test_the_embedded_profile_builds_into_dist_design_system(self):
+    def test_an_embedded_design_system_builds_into_dist_design_system(self):
         product, design = self.embedded()
         (product / "VERSION").write_text("9.9.9\n")  # the product's own version is not read
         code, out, err = run("build", design)
@@ -989,7 +994,7 @@ class Pipeline(unittest.TestCase):
         # An embedded design system lives in design/, and its licence text in the product.
         (product / "LICENSES" / "LicenseRef-Example-Co.txt").unlink()
         code, _, err = run("check", design)
-        self.assertIn(f"no licence text {product / 'LICENSES'}", err)
+        self.assertIn("no licence text ../LICENSES/LicenseRef-Example-Co.txt", err)
         other = product.parent / f"{product.name}-tokens"
         shutil.copytree(design, other)
         code, _, err = run("check", other)
@@ -1001,6 +1006,170 @@ class Pipeline(unittest.TestCase):
         code, out, err = run("build", ds_dir)
         self.assertEqual(code, 0, err)
         self.assertIn(f"build: {ds_dir / 'dist'}:", out)
+
+    def test_profile_is_the_old_name_of_placement(self):
+        ds_dir = self.copy()
+        edit(ds_dir / ds.CONFIG, lambda d: (d.pop("placement"), d.update(profile="separate")))
+        code, out, _ = run("check", ds_dir, "--json")
+        self.assertEqual(code, 0, out)
+        found = [f for f in json.loads(out)["findings"] if f["where"] == "design-system.json#/profile"]
+        self.assertEqual([f["level"] for f in found], ["warning"])
+        self.assertIn("rename the field profile to placement", found[0]["hint"])
+        self.assertEqual(ds.placement({"profile": "embedded"}), "embedded")
+        self.assertEqual(ds.placement({}), "separate")
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(placement="separate"))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("profile is the old name of placement; set only placement", err)
+
+    # deprecation and versions
+
+    def test_the_vocabulary_has_no_version_and_deprecates_names_with_a_replacement(self):
+        self.assertNotIn("version", VOCABULARY, "the version is the base release's")
+        self.assertEqual(VOCABULARY["deprecated"], {})
+        vocabulary = {**VOCABULARY, "deprecated": {"surface.sunken": "surface.canvas"}}
+        warnings = ds.deprecated_names(["surface.sunken", "surface.sunken.hover",
+                                        "surface.sunkenly", "surface.raised"], vocabulary)
+        self.assertEqual([(w.where, w.level) for w in warnings],
+                         [("surface.sunken", "warning"), ("surface.sunken.hover", "warning")])
+        self.assertIn("rename surface.sunken.hover to surface.canvas.hover", warnings[1].hint)
+
+    def test_deprecated_tokens_reach_every_output(self):
+        ds_dir = self.copy()
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["radius"]["panel"].update(
+            {"$deprecated": "Use radius.control */ instead."}))
+        out = ds_dir / "release"
+        code, _, err = run("build", ds_dir, "--out", out)
+        self.assertEqual(code, 0, err)
+        tokens = json.loads((out / "json" / "tokens.json").read_text())
+        self.assertEqual(tokens["permutations"][0]["tokens"]["radius.panel"]["$deprecated"],
+                         "Use radius.control */ instead.")
+        self.assertNotIn("$deprecated", tokens["permutations"][0]["tokens"]["radius.control"])
+        ts = (out / "ts" / "tokens.ts").read_text()
+        self.assertEqual(ts.count('      /** @deprecated Use radius.control * / instead. */\n'
+                                  '      "radiusPanel": '), len(tokens["permutations"]))
+        css = (out / "css" / "tokens.css").read_text()
+        self.assertRegex(css, r"/\* Deprecated: Use radius.control \* / instead. \*/\n\s+--ds-radius-panel:")
+        self.assertEqual(css.count("Deprecated:"), 1, "only in the rule with comments")
+
+    def test_build_since_reports_tokens_removed_without_major_or_deprecation(self):
+        ds_dir = self.copy()
+        semantic = ds_dir / "src" / "semantic.json"
+        edit(semantic, lambda d: d["radius"].pop("panel"))
+        code, _, err = run("build", ds_dir, "--out", ds_dir / "next", "--since", self.dist)
+        self.assertEqual(code, 1)
+        self.assertIn("radius.panel: removed since 1.0.0 without a major version", err)
+        self.assertFalse((ds_dir / "next").exists(), "nothing is written")
+        (ds_dir / "VERSION").write_text("2.0.0\n")
+        code, _, err = run("build", ds_dir, "--out", ds_dir / "next", "--since", self.dist)
+        self.assertIn("CHANGELOG.md: has no entry for VERSION 2.0.0", err)
+        with (ds_dir / "CHANGELOG.md").open("a") as changelog:
+            changelog.write("\n## [2.0.0]\n\n### Removed\n\n- radius.panel.\n")
+        code, out, _ = run("build", ds_dir, "--out", ds_dir / "next", "--since", self.dist, "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted((f["where"], f["message"]) for f in json.loads(out)["findings"]),
+                         [("CHANGELOG.md", "the entry of 2.0.0 has no migration notes, which a "
+                           "major version after 1.0.0 needs"),
+                          ("radius.panel", "removed without a $deprecated in 1.0.0")])
+        # Deprecated in the previous release, removed in a major with migration notes: fine.
+        previous = ds_dir / "previous"
+        shutil.copytree(self.dist, previous)
+        edit(previous / "json" / "tokens.json", lambda d: [
+            p["tokens"]["radius.panel"].update({"$deprecated": True}) for p in d["permutations"]])
+        (ds_dir / "CHANGELOG.md").write_text((ds_dir / "CHANGELOG.md").read_text().replace(
+            "### Removed", "### Migration\n\n- Use radius.control.\n\n### Removed"))
+        code, _, err = run("build", ds_dir, "--out", ds_dir / "next", "--since", previous)
+        self.assertEqual(code, 0, err)
+        code, out, _ = run("build", ds_dir, "--since", ds_dir / "missing", "--json")
+        self.assertEqual(code, 2, "a --since that is no release is a usage error")
+        self.assertEqual(ds.breaking("0.1.0", "0.2.0"), True)
+        self.assertEqual(ds.breaking("1.1.0", "1.2.0"), False)
+
+    def test_the_version_needs_an_entry_in_the_changelog(self):
+        ds_dir = self.copy()
+        changelog = ds_dir / "CHANGELOG.md"
+        changelog.write_text(changelog.read_text().replace("## [1.0.0] - 2026-01-15", "## [0.9.0]"))
+        for command in (["check", ds_dir], ["build", ds_dir, "--out", ds_dir / "next"]):
+            code, _, err = run(*command)
+            self.assertEqual(code, 1, command[0])
+            self.assertIn("CHANGELOG.md: has no entry for VERSION 1.0.0", err)
+        changelog.unlink()
+        code, out, _ = run("check", ds_dir, "--json")
+        self.assertEqual(json.loads(out)["findings"][0]["where"], "CHANGELOG.md")
+        self.assertIn("## [1.0.0]", json.loads(out)["findings"][0]["hint"])
+
+    def test_contrast_uses_the_shipped_hex(self):
+        # Components that round to #777777 (4.47 : 1 on white), shipped as #767676 (4.54 : 1).
+        grey = {"colorSpace": "srgb", "components": [0x77 / 255] * 3, "hex": "#767676"}
+        resolved = {"permutations": [colours(fg=grey, surface__default=srgb("#ffffff"))]}
+        pairs = {"contrast": {"pairs": [{"foreground": "fg", "background": "surface.default"}]}}
+        report, problems = ds.contrast(resolved, pairs)
+        self.assertEqual(problems, [])
+        self.assertEqual(report["pairs"][0]["permutations"][0]["ratio"], 4.54)
+        self.assertEqual(ds.flat({"$type": "color", "$value": grey}, None), "#767676")
+        far = {**grey, "hex": "#707070"}
+        problems = ds.colour_problems({"permutations": [colours(fg=far)]})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("hex #707070 does not match the components (#777777)", problems[0])
+
+    # platforms
+
+    def test_files_are_written_with_lf_and_programs_found_on_path(self):
+        import ast
+        for path in (ROOT / "tools" / "ds.py", ROOT / "scripts" / "build"):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if isinstance(node, ast.Call) and getattr(node.func, "attr", "") in (
+                        "write_text", "open"):
+                    keywords = {k.arg for k in node.keywords}
+                    reading = (node.args and isinstance(node.args[0], ast.Constant)
+                               and node.args[0].value in ("r", "rb"))
+                    if not reading:
+                        self.assertIn("newline", keywords, f"{path.name}:{node.lineno}")
+                if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "run":
+                    self.assertIsInstance(node.args[0], ast.List, f"{path.name}:{node.lineno}")
+                    self.assertIsInstance(node.args[0].elts[0], ast.Name,
+                                          f"{path.name}:{node.lineno}: a program from shutil.which")
+
+    def test_terrazzo_reads_file_urls(self):
+        workdir = Path(self.tmp.name) / "urls"
+        ds.resolve(FIXTURE, json.loads((FIXTURE / ds.CONFIG).read_text()),
+                   ROOT / "node_modules", workdir)
+        config = (workdir / "resolve" / "terrazzo.config.mjs").read_text()
+        resolver = (FIXTURE / "src" / "example.resolver.json").as_uri()
+        self.assertIn(f'tokens: ["{resolver}"]', config)
+        self.assertIn(f'outDir: "{(workdir / "resolve" / "out").as_uri()}/"', config)
+
+    def test_paths_in_findings_are_relative_to_the_target(self):
+        ds_dir = self.copy()
+        self.assertEqual(run("build", ds_dir)[0], 0)
+        (ds_dir / "dist" / "css" / "tokens.css").write_text("/* edited */\n")
+        code, out, err = run("build", ds_dir, "--check", "--json")
+        self.assertEqual(code, 1, err)
+        self.assertIn(("dist/css/tokens.css", "differs from a fresh build"),
+                      [(f["where"], f["message"]) for f in json.loads(out)["findings"]])
+        code, _, err = run("build", ds_dir, "--check")
+        self.assertIn("dist/css/tokens.css: differs from a fresh build", err)
+        self.assertNotIn(str(ds_dir), err)
+
+    def test_the_output_is_utf8_whatever_the_console(self):
+        ds_dir = self.copy()
+        (ds_dir / "VERSION").write_text("1١.0.0\n")  # a non-ASCII digit in the finding
+        ascii_console = {**os.environ, "PYTHONIOENCODING": "ascii"}
+        for json_mode in ([], ["--json"]):
+            checked = subprocess.run([sys.executable, ROOT / "tools" / "ds.py", "check", ds_dir,
+                                      *json_mode], capture_output=True, env=ascii_console)
+            self.assertEqual(checked.returncode, 1, checked.stderr)
+            self.assertIn("1١.0.0", (checked.stdout + checked.stderr).decode("utf-8"))
+
+    def test_every_command_has_help(self):
+        parser = ds.parser_for()
+        commands = next(a for a in parser._actions if isinstance(a, ds.argparse._SubParsersAction))
+        self.assertEqual(sorted(commands.choices), sorted(ds.COMMANDS))
+        for name, sub in commands.choices.items():
+            self.assertTrue(sub.description, name)
+            self.assertTrue(all(a.help for a in sub._actions), name)
+        self.assertEqual({a.dest: bool(a.help) for a in commands._choices_actions},
+                         dict.fromkeys(ds.COMMANDS, True))
 
 
 if __name__ == "__main__":

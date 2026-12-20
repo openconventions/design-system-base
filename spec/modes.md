@@ -1,7 +1,21 @@
 # Modes
 
+The terms follow the DTCG resolver module and the [glossary][glossary]:
+
+- A **modifier** is one dimension in which token values vary, such as `colorScheme`.
+- A **context** is one value of a modifier, such as `dark`. A **mode** is the everyday word for a
+  context ("dark mode"); the specification says context where it means the resolver's.
+- A **permutation** is one context chosen for every modifier: `colorScheme` with `light` and
+  `dark` and `contrast` with `standard` and `high` give four permutations.
+- A **brand context** of brand-base (`color.context.light`, the background a brand is shown on) is
+  not a modifier context; the contexts `light` and `dark` of `colorScheme` read the brand contexts
+  of the same name. A **surface** is a background token of this vocabulary (`surface.raised`),
+  while brand-base names by surface the background an artwork is drawn for.
+
 Modes MUST be modelled as modifiers of a [DTCG resolver][resolver] file
 (`<name>.resolver.json`); every modifier MUST name a `default` context.
+
+[glossary]: https://github.com/openconventions/handbook-base/blob/main/spec/glossary.md
 
 [resolver]: https://www.designtokens.org/tr/2025.10/resolver/
 
@@ -24,8 +38,9 @@ and `color.role` come only from brand releases; no other set or modifier declare
 nothing overrides a verified brand. The `resolutionOrder` refers only to named sets and
 modifiers, and every source is inline tokens or a plain relative path to a JSON file (no scheme,
 fragment, query, percent escape or symbolic link), so tooling reads exactly what the converter
-reads, offline. These rules keep a design system consistent with its brand; they are no defence
-against the design system's own authors.
+reads, offline. Token files SHOULD be named `<name>.tokens.json`, as the DTCG format recommends;
+a plain `.json` file is accepted too. These rules keep a design system consistent with its brand;
+they are no defence against the design system's own authors.
 
 ```json
 {
@@ -33,16 +48,16 @@ against the design system's own authors.
   "version": "2025.10",
   "sets": {
     "brand": { "sources": [{ "$ref": "../external/brand/tokens/tokens.json" }] },
-    "primitive": { "sources": [{ "$ref": "primitive.json" }] },
-    "semantic": { "sources": [{ "$ref": "semantic.json" }] }
+    "primitive": { "sources": [{ "$ref": "primitive.tokens.json" }] },
+    "semantic": { "sources": [{ "$ref": "semantic.tokens.json" }] }
   },
   "modifiers": {
     "colorScheme": {
-      "contexts": { "light": [{ "$ref": "modes/light.json" }], "dark": [{ "$ref": "modes/dark.json" }] },
+      "contexts": { "light": [{ "$ref": "modes/light.tokens.json" }], "dark": [{ "$ref": "modes/dark.tokens.json" }] },
       "default": "light"
     },
     "contrast": {
-      "contexts": { "standard": [], "high": [{ "$ref": "modes/high.json" }] },
+      "contexts": { "standard": [], "high": [{ "$ref": "modes/high.tokens.json" }] },
       "default": "standard"
     }
   },

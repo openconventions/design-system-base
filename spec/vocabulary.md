@@ -2,11 +2,19 @@
 
 ## Grammar
 
-Semantic token paths follow `<category>.<role>[.<variant>][.<state>]`; the spelling per platform
-(kebab-case, camelCase) comes from the converter. A state can follow every role, for example
-`surface.default.hover` or `border.input.hover`. The category `color` is not part of the
-vocabulary: it holds the brand's and the design system's colour primitives, which are never
-semantic tokens (see [modes](modes.md)).
+Semantic token paths take one of two forms; the spelling per platform (kebab-case, camelCase)
+comes from the converter:
+
+- `<category>.<role>[.<variant>][.<state>]` for the groups of the table below, for example
+  `surface.default`, `surface.default.hover` or `border.input.hover`;
+- `<intent>[.<emphasis>][.<variant>][.<state>]`, with at least one part after the intent, for the
+  intents, for example `action.default`, `danger.text`, `action.hover` or
+  `action.subtle.text.pressed`.
+
+A **variant** here is a part of a token name, such as `text` in `danger.text`; it is not a
+variant of a logo in brand-base. The category `color` is not part of the vocabulary: it holds the
+brand's and the design system's colour primitives, which are never semantic tokens (see
+[modes](modes.md)).
 
 | Group | Names |
 | --- | --- |
@@ -73,6 +81,14 @@ modifier and every own context. The check MUST report an own name that is used b
 entry without a reason and a name listed twice, and SHOULD warn about a listed name that is not
 used. One entry covers a name wherever it is used. Colour primitives (`color.…`) are not semantic
 tokens and need no entry.
+
+## Deprecated names
+
+`deprecated` in [`vocabulary/v1.json`](../vocabulary/v1.json) maps a name the next major version
+of the vocabulary removes to its replacement, for example `{"surface.sunken": "surface.canvas"}`.
+The check SHOULD warn about every token that uses such a name, alone or followed by a variant or
+state, and name the replacement. A design system deprecates its own tokens with DTCG
+`$deprecated` ([checks](checks.md#versions)).
 
 ## Values
 

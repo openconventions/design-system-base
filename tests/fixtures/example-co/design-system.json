@@ -4,7 +4,7 @@
   "title": "Example Co design system",
   "licence": "LicenseRef-Example-Co",
   "copyright": "2026 Example Co",
-  "profile": "separate",
+  "placement": "separate",
   "brand": "external/brand/",
   "resolver": "src/example.resolver.json",
   "contrast": {

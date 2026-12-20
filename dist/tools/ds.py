@@ -5,28 +5,28 @@
                              [--title …] [--brand <dir>] [--embedded] [--force]
     python3 tools/ds.py install <ds-dir>
     python3 tools/ds.py check <ds-dir>
-    python3 tools/ds.py build <ds-dir> [--out <dist>] [--check]
+    python3 tools/ds.py build <ds-dir> [--out <dist>] [--check] [--since <previous dist>]
 
-Every command takes `--json`: it then prints exactly one JSON object with its findings to stdout
-(tool, version, command, target, ok, findings with level, where, message and hint). The exit code
-is 0 without errors, 1 when errors were found and 2 for a usage error or when the tool could not
-run (no Terrazzo, Node.js or npm, an unreadable configuration, a base that differs from its
-manifest).
+Every command takes `--json` and prints its findings and exit code as spec/tooling.md of
+handbook-base describes.
 
 `init` writes a minimal design system on the vendored brand release that `check` and `build` pass
 at once, and never replaces a file. `install` copies the base's package.json and
 package-lock.json into <ds-dir>/.ds-tools/ and runs `npm ci` there, the only step that needs
 network. `check` validates design-system.json, resolves
 every permutation of the resolver with Terrazzo and checks token names, modifiers, colours,
-contrast in every permutation, scales and the own names listed in extensions.md. `build` runs
+contrast in every permutation, scales, the own names listed in extensions.md and the entry of
+VERSION in CHANGELOG.md. `build` runs
 the same checks and writes dist/ (json, css, ts, fonts, catalog, licences with REUSE.toml,
 manifest.json, SHA256SUMS); with `--check` it rebuilds in a temporary folder and compares the
-result with <dist> instead. Without `--out`, a separate design system is built into dist/ next to
-design-system.json, an embedded one into dist/design-system/ of its product.
+result with <dist> instead, and with `--since` it reports tokens removed since a previous release
+without a major version or an earlier deprecation. Without `--out`, a separate design system is
+built into dist/ next to design-system.json, an embedded one into dist/design-system/ of its
+product.
 
-Needs Python 3 with jsonschema, Node.js and the Terrazzo packages pinned in the base's
-package-lock.json: installed next to the base (its own repository) or by `install` in
-<ds-dir>/.ds-tools/ (spec/outputs.md, reference pipeline).
+Needs Python 3.11 or later with jsonschema 4.18 or later, Node.js 20.12 or later and the Terrazzo
+packages pinned in the base's package-lock.json: installed next to the base (its own repository)
+or by `install` in <ds-dir>/.ds-tools/ (spec/outputs.md, reference pipeline).
 """
 
 import argparse
@@ -93,15 +93,41 @@ REM = 16  # px per rem for flat values
 
 LEVELS = ("error", "warning", "note")
 
+# The folder a command works on: paths in findings are shown relative to it where possible.
+_TARGET = None
+
+
+def shown(path):
+    """A path as findings show it: relative to the target folder (or to the product of an
+    embedded design system, with ../) where possible, else as it is."""
+    path = Path(path)
+    if _TARGET is None or not path.is_absolute():
+        return str(path)
+    roots = [(_TARGET, ".")] + ([(_TARGET.parent, "..")] if _TARGET.name == EMBEDDED_DIR else [])
+    for root, prefix in roots:
+        if path.is_relative_to(root):
+            relative = path.relative_to(root).as_posix()
+            return relative if prefix == "." and relative != "." else (
+                prefix if relative == "." else f"{prefix}/{relative}")
+    return str(path)
+
 
 class Finding(str):
-    """One finding: its text as the text output prints it, and where, message, hint and level for
-    `--json` (the findings format shared by every Open Conventions tool)."""
+    """One finding, `<where>: <message>` as a string, with where, message, hint and level (the
+    findings format of spec/tooling.md of handbook-base). A path as `where` is shown relative to
+    the target folder where possible."""
 
-    def __new__(cls, where, message, hint=None, level="error", text=None):
-        self = super().__new__(cls, text if text is not None else f"{where}: {message}")
+    def __new__(cls, where, message, hint=None, level="error"):
+        if isinstance(where, Path) or os.path.isabs(str(where)):
+            where = shown(where)
+        self = super().__new__(cls, f"{where}: {message}")
         self.where, self.message, self.hint, self.level = str(where), message, hint, level
         return self
+
+    def as_text(self):
+        """The text form of the tooling contract: `<level>: <where>: <message>`, then an indented
+        `hint:` line when there is a hint."""
+        return f"{self.level}: {self}" + (f"\n  hint: {self.hint}" if self.hint else "")
 
     def as_json(self):
         data = {"level": self.level, "where": self.where, "message": self.message}
@@ -115,20 +141,21 @@ def as_finding(problem):
     if isinstance(problem, Finding):
         return problem
     where, _, message = str(problem).partition(": ")
-    return Finding(where, message, text=str(problem)) if message else Finding("ds.py", problem,
-                                                                              text=problem)
+    return Finding(where, message) if message else Finding("ds.py", problem)
 
 
 def hinted(problems, hint):
     """The problems as findings, each without a hint of its own given `hint`."""
     found = [as_finding(p) for p in problems]
-    return [p if p.hint else Finding(p.where, p.message, hint, p.level, text=str(p)) for p in found]
+    return [p if p.hint else Finding(p.where, p.message, hint, p.level) for p in found]
 
 
-def prefixed(prefix, problems, where=None):
-    """The problems with `prefix: ` before their text, keeping where (or `where`) and hint."""
+def located(where, problems):
+    """The problems of a release or file at `where`: each keeps its own place (such as a file of
+    the release) at the start of its message, and its hint and level."""
     found = [as_finding(p) for p in problems]
-    return [Finding(where or p.where, p.message, p.hint, p.level, text=f"{prefix}: {p}") for p in found]
+    return [Finding(where, p.message if p.where in ("ds.py", "resolver") else str(p), p.hint,
+                    p.level) for p in found]
 
 
 class Failure(Exception):
@@ -150,10 +177,8 @@ def notify(finding):
     """Reports a warning or note: collected for --json, else printed to stderr at once."""
     if _COLLECTED is not None:
         _COLLECTED.append(finding)
-    elif finding.where == "Terrazzo":  # Terrazzo's own output, as it wrote it
-        print(finding, file=sys.stderr)
     else:
-        print(f"{finding.level}: {finding}", file=sys.stderr)
+        print(finding.as_text(), file=sys.stderr)
 
 
 def read_json(path):
@@ -161,8 +186,9 @@ def read_json(path):
 
 
 def write(path, text):
+    """Writes UTF-8 text with \\n line endings on every platform, so builds are byte-identical."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def dumps(data):
@@ -183,7 +209,9 @@ CONFIG_HINTS = {  # a hint per field of design-system.json that fails its schema
                "its text in LICENSES/",
     "copyright": "set copyright to one non-blank line such as 2026 Example Co, or a list of such "
                  "lines",
-    "profile": "set profile to separate or embedded",
+    "placement": "set placement to separate or embedded",
+    "profile": "rename profile to placement (the old name of the field) and set it to separate or "
+               "embedded",
     "prefix": "set prefix.css to lower-case ASCII letters and digits, such as ds",
     "brand": "set brand to the path of the vendored brand release, such as external/brand/",
     "resolver": "set resolver to the path of the resolver file, ending in .resolver.json",
@@ -206,8 +234,7 @@ def config_finding(error):
     if field is None and error.validator == "additionalProperties":
         hint = "remove the field: design-system.json takes only the fields of its schema"
     return Finding(f"{CONFIG}{'#/' + path if path else ''}", error.message,
-                   hint or "change design-system.json to match schemas/v1/config.schema.json",
-                   text=f"{CONFIG}: {path or '(root)'}: {error.message}")
+                   hint or "change design-system.json to match schemas/v1/config.schema.json")
 
 
 def load_config(ds_dir):
@@ -216,19 +243,17 @@ def load_config(ds_dir):
         config = read_json(path)
     except OSError as error:
         raise Failure([Finding(path, str(error), f"run `ds.py init {ds_dir}` to start a design "
-                               f"system, or pass the folder that holds {CONFIG}",
-                               text=f"{path}: {error}")], code=2)
+                               f"system, or pass the folder that holds {CONFIG}")], code=2)
     except ValueError as error:
         raise Failure([Finding(CONFIG, str(error), f"fix the JSON syntax of {CONFIG} at the "
-                               "position named", text=f"{path}: {error}")])
+                               "position named")])
     schema = read_json(BASE / "schemas" / "v1" / "config.schema.json")
     problems = [config_finding(e) for e in Draft202012Validator(schema).iter_errors(config)]
     for output in sorted(set(config.get("outputs", [])) - IMPLEMENTED) if isinstance(
             config, dict) and isinstance(config.get("outputs"), list) else []:
         problems.append(Finding(f"{CONFIG}#/outputs", f"{output!r} is not built by this pipeline "
                                 "yet", f"remove {output} from outputs in {CONFIG}; this pipeline "
-                                f"builds {', '.join(sorted(IMPLEMENTED))}",
-                                text=f"{CONFIG}: outputs: {output!r} is not built by this pipeline yet"))
+                                f"builds {', '.join(sorted(IMPLEMENTED))}"))
     if problems:
         raise Failure(problems)
     return config
@@ -239,7 +264,7 @@ def check_base():
     if (BASE / oc_release.MANIFEST).is_file():
         problems = oc_release.verify(BASE)
         if problems:
-            raise Failure(hinted(prefixed(f"design-system base {BASE}", problems, where=BASE),
+            raise Failure(hinted(located(BASE, problems),
                                  "vendor the base release again unchanged (the dist/ of a tag of "
                                  "design-system-base)"), code=2)
 
@@ -276,19 +301,16 @@ def node_modules(ds_dir):
         tools = ds_dir / DS_TOOLS
         if not (tools / "node_modules" / "@terrazzo" / "cli" / "package.json").is_file():
             raise Failure([Finding(DS_TOOLS, "Terrazzo not installed",
-                                   f"run `ds.py install {ds_dir}` (needs network once)",
-                                   text=f"Terrazzo not installed: run `ds.py install {ds_dir}` "
-                                   "(needs network once)")], code=2)
+                                   f"run `ds.py install {ds_dir}` (needs network once)")], code=2)
         for name in ("package.json", "package-lock.json"):
             copy = tools / name
             if not copy.is_file() or copy.read_bytes() != (BASE / name).read_bytes():
-                raise Failure([Finding(copy, f"differs from the base's {name}", again,
-                                       text=f"{copy} differs from the base's {name}: {again}")],
+                raise Failure([Finding(copy, f"differs from the base's {name}", again)],
                               code=2)
         modules = tools / "node_modules"
     problems = check_modules(modules)
     if problems:
-        raise Failure(hinted(problems, again) + [Finding(modules, again, level="note", text=again)],
+        raise Failure(hinted(problems, again) + [Finding(modules, again, level="note")],
                       code=2)
     return modules
 
@@ -303,20 +325,21 @@ def install(ds_dir):
         shutil.copyfile(BASE / name, tools / name)
     command = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
     # With --json, stdout carries only the findings: npm's output goes into a failure's message.
-    quiet = {"capture_output": True, "text": True} if _COLLECTED is not None else {}
+    quiet = ({"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace"}
+             if _COLLECTED is not None else {})
+    npm = shutil.which("npm")  # npm.cmd on Windows, which subprocess finds only by its full path
     try:
-        run = subprocess.run(command, cwd=tools, check=False, **quiet)
+        if npm is None:
+            raise FileNotFoundError("npm")
+        run = subprocess.run([npm, *command[1:]], cwd=tools, check=False, **quiet)
     except FileNotFoundError:
         raise Failure([Finding("npm", "not found", "enter the dev shell or install Node.js with "
-                               "npm (Node.js is needed for Terrazzo)",
-                               text="npm not found: enter the dev shell (Node.js is needed for "
-                               "Terrazzo)")], code=2)
+                               "npm (Node.js is needed for Terrazzo)")], code=2)
     if run.returncode:
         output = ((run.stdout or "") + (run.stderr or "")).strip()[-2000:]
         raise Failure([Finding(tools, f"`{' '.join(command)}` failed" + (f": {output}" if output
                                                                          else ""),
-                               "check the network connection and run `ds.py install` again",
-                               text=f"{tools}: `{' '.join(command)}` failed")], code=2)
+                               "check the network connection and run `ds.py install` again")], code=2)
     problems = check_modules(tools / "node_modules")
     if problems:
         raise Failure(problems, code=2)
@@ -338,31 +361,35 @@ def terrazzo(modules, workdir, resolver, imports, plugins):
     """Writes a Terrazzo configuration into workdir, runs `tz build` and returns the output dir."""
     out = workdir / "out"
     lines = [f"import {names} from {json.dumps(url)};" for names, url in imports]
+    # File URLs, not paths: Terrazzo reads both with `new URL(…)`, which takes the drive letter of
+    # a Windows path (C:\…) for a URL scheme.
     lines.append(
         "export default "
-        + f"{{ tokens: [{json.dumps(str(resolver))}], outDir: {json.dumps(str(out) + '/')}, "
-        + f"plugins: [{plugins}] }};"
+        + f"{{ tokens: [{json.dumps(resolver.resolve().as_uri())}], "
+        + f"outDir: {json.dumps(out.resolve().as_uri() + '/')}, plugins: [{plugins}] }};"
     )
     config = workdir / "terrazzo.config.mjs"
     write(config, "\n".join(lines) + "\n")
     cli = modules / "@terrazzo" / "cli" / "bin" / "cli.js"
+    node = shutil.which("node")
     try:
+        if node is None:
+            raise FileNotFoundError("node")
         run = subprocess.run(
-            ["node", str(cli), "build", "--config", str(config)],
-            cwd=workdir, capture_output=True, text=True, check=False,
+            [node, str(cli), "build", "--config", str(config)],
+            cwd=workdir, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            check=False,
         )
     except FileNotFoundError:
         raise Failure([Finding("node", "not found", "enter the dev shell or install Node.js "
-                               "(needed for Terrazzo)", text="node not found: enter the dev shell "
-                               "(Node.js is needed for Terrazzo)")], code=2)
+                               "(needed for Terrazzo)")], code=2)
     if run.returncode:
         output = (run.stdout + run.stderr).strip()
         raise Failure([Finding(resolver.name, f"Terrazzo failed: {output}", "fix the token file "
                                "or reference Terrazzo names: every source must be DTCG 2025.10 "
-                               "and every reference must resolve",
-                               text=f"Terrazzo failed for {resolver}:\n{output}")])
+                               "and every reference must resolve")])
     if run.stderr.strip():  # warnings of a successful run
-        notify(Finding("Terrazzo", run.stderr.strip(), level="warning", text=run.stderr.rstrip()))
+        notify(Finding("Terrazzo", run.stderr.strip(), level="warning"))
     return out
 
 
@@ -451,6 +478,30 @@ def name_problems(token_id, vocabulary):
                     f"rename the category to {own}{category} and list it in {EXTENSIONS}")]
 
 
+def deprecated_names(ids, vocabulary):
+    """Warnings for tokens that use a name the vocabulary deprecates (`deprecated`: {name:
+    replacement}): the name itself or the name followed by a variant or state."""
+    return [Finding(token_id, f"uses the deprecated name {name}", f"rename {token_id} to "
+                    f"{replacement}{token_id[len(name):]}; the next major version of the "
+                    "vocabulary removes the name", level="warning")
+            for token_id in ids
+            for name, replacement in sorted(vocabulary.get("deprecated", {}).items())
+            if token_id == name or token_id.startswith(name + ".")]
+
+
+def deprecations(resolved):
+    """The tokens an organisation marks with `$deprecated`, as {token: explanation} (the
+    `$deprecated` text on one line, "" for `true`), from every permutation."""
+    found = {}
+    for permutation in resolved["permutations"]:
+        for token_id, token in permutation["tokens"].items():
+            if token.get("$deprecated"):
+                note = token["$deprecated"]
+                note = " ".join(note.split()) if isinstance(note, str) else ""
+                found.setdefault(token_id, note)
+    return {i: n.replace("*/", "* /") for i, n in sorted(found.items())}
+
+
 def modifier_problems(modifiers, sets, vocabulary):
     own = vocabulary["ownPrefix"]
     problems = [] if "semantic" in sets else [Finding(
@@ -501,7 +552,7 @@ def system_setting_problems(config, modifiers, vocabulary):
         for context, query in contexts.items():
             where = f"{CONFIG}: systemSettings: {name}={context}"
             at = f"{CONFIG}#/systemSettings/{name}/{context}"
-            problem = lambda message, hint: Finding(at, message, hint, text=f"{where}: {message}")
+            problem = lambda message, hint: Finding(at, message, hint)
             if query in taken:
                 problems.append(problem(f"{query} already switches {taken[query]}",
                                       f"choose another media feature for {name}={context}: one "
@@ -552,8 +603,7 @@ def read_extensions(ds_dir):
     listed, problems = {}, []
     for number, name, reason in entries:
         where = f"{EXTENSIONS}:{number}: {name}"
-        problem = lambda message, hint: Finding(f"{EXTENSIONS}:{number}", f"{name}: {message}", hint,
-                                              text=f"{where}: {message}")
+        problem = lambda message, hint: Finding(f"{EXTENSIONS}:{number}", f"{name}: {message}", hint)
         if not SEGMENT.fullmatch(name):
             problems.append(problem("not an own name (lower-case ASCII letters, digits, hyphens)",
                                   f"write {name} in lower-case ASCII letters, digits and hyphens"))
@@ -600,28 +650,48 @@ def extension_problems(ds_dir, ids, modifiers, vocabulary):
     return problems, warnings
 
 
-# --- profiles and licences ----------------------------------------------------------------------
+# --- placement and licences ---------------------------------------------------------------------
+
+
+def placement(config):
+    """Where the design system lives: `separate` (its own repository) or `embedded` (in design/ of
+    the one product that uses it). `profile` is the old name of the field and is still read."""
+    return config.get("placement", config.get("profile", "separate"))
+
+
+def placement_problems(config):
+    """The old field name `profile` still works, with a warning that names the migration; both
+    names at once are an error."""
+    if "profile" not in config:
+        return []
+    if "placement" in config:
+        return [Finding(f"{CONFIG}#/profile", "profile is the old name of placement; set only "
+                        "placement", f"remove profile from {CONFIG} and keep placement")]
+    notify(Finding(f"{CONFIG}#/profile", "profile is the old name of placement and still read",
+                   f"rename the field profile to placement in {CONFIG}; the value stays",
+                   level="warning"))
+    return []
 
 
 def repository_root(ds_dir, config):
     """The repository a design system lives in: its own folder (separate) or the product that
     embeds it in design/ (embedded)."""
-    return ds_dir.parent if config.get("profile") == "embedded" else ds_dir
+    return ds_dir.parent if placement(config) == "embedded" else ds_dir
 
 
 def default_out(ds_dir, config):
     """Where `build` writes without --out: dist/ of a separate design system, dist/design-system/
     of the product of an embedded one (spec/outputs.md)."""
-    if config.get("profile") == "embedded":
+    if placement(config) == "embedded":
         return ds_dir.parent / "dist" / "design-system"
     return ds_dir / "dist"
 
 
-def profile_problems(ds_dir, config):
-    if config.get("profile") == "embedded" and ds_dir.name != EMBEDDED_DIR:
+def embedded_problems(ds_dir, config):
+    if placement(config) == "embedded" and ds_dir.name != EMBEDDED_DIR:
         return [Finding(CONFIG, f"an embedded design system lives in {EMBEDDED_DIR}/ of its "
                         f"product, not in {ds_dir.name}/", f"move the design system into "
-                        f"{EMBEDDED_DIR}/ of its product, or set profile to separate in {CONFIG}")]
+                        f"{EMBEDDED_DIR}/ of its product, or set placement to separate in {CONFIG}")]
     return []
 
 
@@ -635,7 +705,7 @@ def licence_problems(ds_dir, config):
     if not text.is_file():
         how = ("write the organisation's terms into it" if licence.startswith("LicenseRef-")
                else f"copy the official text, for example with `reuse download {licence}`")
-        return [Finding(CONFIG, f"licence {licence}: no licence text {text}",
+        return [Finding(CONFIG, f"licence {licence}: no licence text {shown(text)}",
                         f"add LICENSES/{licence}.txt to {repository_root(ds_dir, config)} and "
                         f"{how}")]
     if PLACEHOLDER in text.read_text(encoding="utf-8", errors="replace"):
@@ -676,18 +746,31 @@ def reuse_toml(config, fonts):
     return "\n".join(lines) + "\n"
 
 
+HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
+
 def rgba(value):
-    """sRGB components and alpha of a DTCG colour; other colour spaces use their hex fallback."""
+    """sRGB components and alpha of a DTCG colour, from the value a release ships: the `hex` if
+    given (it must match sRGB components within one step per channel, as in brand-base), else the
+    sRGB components; other colour spaces need their hex fallback."""
     if not isinstance(value, dict):
         raise ValueError(f"not a DTCG colour object: {value!r}")
+    given = value.get("hex")
+    if given is not None and not HEX.fullmatch(str(given)):
+        raise ValueError(f"hex {given!r} is not #rrggbb")
     if value.get("colorSpace") == "srgb":
         rgb = [0.0 if c == "none" else float(c) for c in value["components"]]
         if len(rgb) != 3:
             raise ValueError("an sRGB colour needs three components")
-    elif re.fullmatch(r"#[0-9a-fA-F]{6}", str(value.get("hex", ""))):
-        rgb = [int(value["hex"][i : i + 2], 16) / 255 for i in (1, 3, 5)]
-    else:
+        if given is not None:
+            computed = [round(min(max(c, 0), 1) * 255) for c in rgb]
+            if any(abs(int(given[i : i + 2], 16) - c) > 1 for i, c in zip((1, 3, 5), computed)):
+                raise ValueError(f"hex {given} does not match the components "
+                                 f"(#{''.join(f'{c:02x}' for c in computed)})")
+    elif given is None:
         raise ValueError(f"colour space {value.get('colorSpace')!r} without an sRGB hex fallback")
+    if given is not None:
+        rgb = [int(given[i : i + 2], 16) / 255 for i in (1, 3, 5)]
     alpha = value.get("alpha", 1)
     return rgb, 1.0 if alpha == "none" else float(alpha)
 
@@ -718,9 +801,9 @@ def colour_problems(resolved):
                     rgba(value)
             except (KeyError, TypeError, ValueError) as error:
                 problems.append(Finding(f"{token_id} [{where}]", str(error), f"give {token_id} an "
-                                        "sRGB colour, or the hex fallback of its colour space, in "
-                                        "this permutation",
-                                        text=f"colour: {token_id} [{where}]: {error}"))
+                                        "sRGB colour whose hex, if given, matches its components, "
+                                        "or the hex fallback of its colour space, in this "
+                                        "permutation"))
     return problems
 
 
@@ -767,12 +850,14 @@ def contrast(resolved, config):
                         raise ValueError(f"{under} under a translucent background must be opaque")
                     bg = over(bg, base)
             except (ValueError, KeyError) as error:
-                opaque = "must be opaque" in str(error)
-                problems.append(Finding(name, str(error), (
-                    f"make {under} opaque, or set the pair's over in {CONFIG} to an opaque token"
-                    if opaque else f"declare {error.args[0].split()[0]} as a colour token in every "
-                    f"permutation, or change the pair in contrast.pairs of {CONFIG}"),
-                    text=f"contrast: {name}: {error}"))
+                if "must be opaque" in str(error):
+                    hint = f"make {under} opaque, or set the pair's over in {CONFIG} to an opaque token"
+                elif "is not a colour token" in str(error):
+                    hint = (f"declare {error.args[0].split()[0]} as a colour token in every "
+                            f"permutation, or change the pair in contrast.pairs of {CONFIG}")
+                else:
+                    hint = "give both colours an sRGB value, with a hex that matches its components"
+                problems.append(Finding(name, str(error), hint))
                 continue
             value = ratio(over(fg, bg)[0], bg[0])
             shown = math.floor(value * 100) / 100
@@ -783,8 +868,7 @@ def contrast(resolved, config):
                 problems.append(Finding(
                     name, f"{shown} : 1 is below {minimum} : 1 ({kind})",
                     f"change {pair['foreground']} or {pair['background']} in [{where}] so the "
-                    f"pair reaches {minimum} : 1 ({kind}, level {level}); it has {shown} : 1",
-                    text=f"contrast: {name}: {shown} : 1 is below {minimum} : 1 ({kind})"))
+                    f"pair reaches {minimum} : 1 ({kind}, level {level}); it has {shown} : 1"))
         report["pairs"].append(entry)
     return report, problems
 
@@ -829,8 +913,7 @@ def scale_problems(resolved):
                     problems.append(Finding(
                         f"{a} → {b} [{where}]", f"values must {word} ({va}, {vb})",
                         f"change {a} or {b} so the values {word}"
-                        + (" strictly" if strict else "") + f" in [{where}]",
-                        text=f"scale: {a} → {b} [{where}]: values must {word} ({va}, {vb})"))
+                        + (" strictly" if strict else "") + f" in [{where}]"))
     return problems
 
 
@@ -960,7 +1043,7 @@ def find_brand(ds_dir, config):
         hint = (f"vendor the brand release (the dist/ of a brand-base tag) into {config['brand']}, "
                 f"or point brand in {CONFIG} to it") if missing else None
         found = hinted(problems, hint) if hint else brand_hint(problems, manifest)
-        raise Failure(prefixed(f"brand release {config['brand']}", found, where=config["brand"]))
+        raise Failure(located(config["brand"], found))
     return {"dir": root, "manifest": manifest}
 
 
@@ -996,15 +1079,13 @@ def resolver_files(resolver):
     try:
         data = read_json(resolver)
     except (OSError, ValueError) as error:
-        raise Failure([Finding(resolver.name, str(error), f"fix the JSON syntax of {resolver.name}",
-                               text=f"{resolver}: {error}")])
+        raise Failure([Finding(resolver.name, str(error), f"fix the JSON syntax of {resolver.name}")])
     if not isinstance(data, dict):
         raise Failure([Finding(resolver.name, "not a resolver object", "write a DTCG resolver "
-                               "object with sets, modifiers and resolutionOrder (spec/modes.md)",
-                               text=f"{resolver}: not a resolver object")])
+                               "object with sets, modifiers and resolutionOrder (spec/modes.md)")])
     shape = resolver_shape_problems(data) or source_ref_problems(data, resolver)
     if shape:
-        raise Failure(prefixed(resolver.name, shape, where=resolver.name))
+        raise Failure(located(resolver.name, shape))
     refs = lambda sources: [
         (resolver.parent / s["$ref"].split("#")[0]).resolve()
         for s in sources
@@ -1039,8 +1120,7 @@ def resolver_shape_problems(data):
             isinstance(s, dict) and isinstance(s.get("sources", []), list) for s in sets.values()):
         problems.append(Finding("resolver", "sets must be an object of sets with a list of "
                                 "sources", 'write each set as {"sources": [{"$ref": '
-                                '"<file>.json"}]}', text="sets must be an object of sets with a "
-                                "list of sources"))
+                                '"<file>.json"}]}'))
     if not isinstance(modifiers, dict) or not all(
             isinstance(m, dict) and isinstance(m.get("contexts"), dict)
             and all(isinstance(c, list) for c in m["contexts"].values())
@@ -1048,9 +1128,7 @@ def resolver_shape_problems(data):
         problems.append(Finding("resolver", "modifiers must be an object of modifiers with "
                                 "contexts (lists of sources) and a default context",
                                 'write each modifier as {"contexts": {"<context>": [<sources>]}, '
-                                '"default": "<context>"}',
-                                text="modifiers must be an object of modifiers with contexts "
-                                "(lists of sources) and a default context"))
+                                '"default": "<context>"}'))
     order = data.get("resolutionOrder")
     if not isinstance(order, list) or not all(
             isinstance(e, dict) and set(e) == {"$ref"} and isinstance(e["$ref"], str)
@@ -1058,7 +1136,7 @@ def resolver_shape_problems(data):
         text = ("resolutionOrder must only refer to named sets and modifiers "
                 '({"$ref": "#/sets/<name>"} or {"$ref": "#/modifiers/<name>"})')
         problems.append(Finding("resolver", text, 'list only {"$ref": "#/sets/<name>"} and '
-                                '{"$ref": "#/modifiers/<name>"} in resolutionOrder', text=text))
+                                '{"$ref": "#/modifiers/<name>"} in resolutionOrder'))
     return problems
 
 
@@ -1077,14 +1155,13 @@ def source_ref_problems(data, resolver):
                 or re.search(r"^[A-Za-z][A-Za-z0-9+.-]*:|[#?%\\]|[\x00-\x1f\x7f]", ref)):
             problems.append(Finding("resolver", f"source {ref!r} is no plain relative path to a "
                                     "JSON file", "write the source as a relative path to a .json "
-                                    "file, without scheme, fragment, query or escapes",
-                                    text=f"source {ref!r} is no plain relative path to a JSON file"))
+                                    "file, without scheme, fragment, query or escapes"))
             continue
         joined = os.path.join(resolver.parent, ref)
         if os.path.normpath(joined) != os.path.realpath(joined):
             problems.append(Finding("resolver", f"source {ref!r} passes a symbolic link",
                                     "point the source to the file itself, not through a symbolic "
-                                    "link", text=f"source {ref!r} passes a symbolic link"))
+                                    "link"))
     return problems
 
 
@@ -1143,7 +1220,7 @@ def brand_set_problems(files, config, brand):
                         f"set brand in {CONFIG} to the vendored brand release, such as "
                         "external/brand/")]
     return problems + [
-        Finding("resolver", f"set 'brand' reads {path}, which is outside the brand release "
+        Finding("resolver", f"set 'brand' reads {shown(path)}, which is outside the brand release "
                 f"{config['brand']}", f"let the set brand read {tokens} only")
         for path in sources
         if not path.is_relative_to(brand["dir"])
@@ -1159,17 +1236,16 @@ def brand_modifier_problems(files, repository):
         root = next((d for d in path.parents if d.is_relative_to(repository) and d != repository
                      and (d / oc_release.MANIFEST).is_file()), None)
         if root is None:
-            problems.append(Finding("resolver", f"modifier 'brand' reads {path}, which lies in no "
+            problems.append(Finding("resolver", f"modifier 'brand' reads {shown(path)}, which lies in no "
                                     "vendored brand release", "vendor that brand's release into "
                                     "the repository, such as external/<brand>/, and read its "
                                     "tokens/tokens.json"))
             continue
         if root not in checked:
             checked[root], manifest = brand_release_problems(root)
-            problems += prefixed(f"resolver: modifier 'brand': brand release {root}",
-                                 brand_hint(checked[root], manifest), where=root)
+            problems += located(root, brand_hint(checked[root], manifest))
         if not checked[root] and not path.is_file():
-            problems.append(Finding("resolver", f"modifier 'brand' reads {path}, which is missing",
+            problems.append(Finding("resolver", f"modifier 'brand' reads {shown(path)}, which is missing",
                                     "point the context to the tokens/tokens.json of that release"))
     return problems
 
@@ -1197,10 +1273,12 @@ def analyse(ds_dir, workdir):
     """Loads, resolves and checks a design system; raises Failure with every problem found."""
     check_base()
     config = load_config(ds_dir)
-    problems = profile_problems(ds_dir, config) + licence_problems(ds_dir, config)
+    problems = placement_problems(config) + embedded_problems(ds_dir, config)
+    problems += licence_problems(ds_dir, config)
     if problems:
         raise Failure(problems)
     version = design_version(ds_dir)
+    changelog_entry(ds_dir, version)
     brand = find_brand(ds_dir, config)
     fonts = brand_fonts(brand)
     resolver = (ds_dir / config["resolver"]).resolve()
@@ -1219,7 +1297,7 @@ def analyse(ds_dir, workdir):
     ids = sorted({i for p in resolved["permutations"] for i in p["tokens"]})
     own, warnings = extension_problems(ds_dir, ids, resolved["modifiers"], vocabulary)
     problems += own
-    for warning in warnings:
+    for warning in warnings + deprecated_names(ids, vocabulary):
         notify(warning)
     for token_id in ids:
         problems += name_problems(token_id, vocabulary)
@@ -1316,7 +1394,10 @@ def build_css(ds_dir, config, resolved, modules, workdir):
     for e in entries:
         if e["include"] is not None:
             e["include"] = [i for i in e["include"] if i in ids]
-    data = {"prefix": config.get("prefix", {}).get("css", "ds"), "ids": ids, "entries": entries}
+    prefix = config.get("prefix", {}).get("css", "ds")
+    deprecated = {f"--{prefix}-{i.replace('.', '-')}": f"Deprecated: {note}" if note else "Deprecated."
+                  for i, note in deprecations(resolved).items() if i in ids}
+    data = {"prefix": prefix, "ids": ids, "entries": entries, "deprecated": deprecated}
     imports = [
         ("css", entry(modules, "@terrazzo/plugin-css")),
         ("{ transformCSSValue }", entry(modules, "@terrazzo/token-tools", "./css")),
@@ -1401,6 +1482,13 @@ def build_ts(resolved, fonts):
                                          for i, t in p["tokens"].items()}}
         for p in resolved["permutations"]
     ]
+    listed = json.dumps(permutations, indent=2, ensure_ascii=False)
+    notes = {camel(i): note for i, note in deprecations(resolved).items()}
+    if notes:  # a JSDoc @deprecated before each deprecated key of a permutation's tokens
+        listed = re.sub(r'^      "([^"]+)": ',
+                        lambda m: (f"      /** @deprecated {notes[m[1]]} */\n".replace("  */", " */")
+                                   if m[1] in notes else "") + m[0],
+                        listed, flags=re.M)
     return "\n".join([
         "// Generated by tools/ds.py of openconventions/design-system-base. Do not edit.",
         "// Flat values per permutation: numbers without units (px, ms), hex colours (#rrggbbaa",
@@ -1412,7 +1500,7 @@ def build_ts(resolved, fonts):
         '  -readonly [M in keyof typeof modifiers]?: (typeof modifiers)[M]["contexts"][number];',
         "};",
         "",
-        f"export const permutations = {json.dumps(permutations, indent=2, ensure_ascii=False)} as const;",
+        f"export const permutations = {listed} as const;",
         "",
         'export type Tokens = (typeof permutations)[number]["tokens"];',
         "",
@@ -1544,15 +1632,81 @@ def design_version(ds_dir):
     path = ds_dir / "VERSION"
     if not path.is_file():
         raise Failure([Finding("VERSION", f"no VERSION file next to {CONFIG}", f"write the "
-                               f"release version, such as 0.1.0, into {path}",
-                               text=f"{ds_dir}: no VERSION file next to {CONFIG}")])
+                               f"release version, such as 0.1.0, into {path}")])
     version = path.read_text(encoding="utf-8").strip()
     if not SEMVER.fullmatch(version):
         raise Failure([Finding("VERSION", f"{version!r} is not a semantic version "
                                "(MAJOR.MINOR.PATCH)", "write a semantic version such as 0.1.0 "
-                               "into VERSION", text=f"{path}: {version!r} is not a semantic "
-                               "version (MAJOR.MINOR.PATCH)")])
+                               "into VERSION")])
     return version
+
+
+CHANGELOG = "CHANGELOG.md"  # Keep a Changelog 1.1.0, next to VERSION
+
+
+def changelog_entry(ds_dir, version):
+    """The section of `version` in CHANGELOG.md next to VERSION (spec/releases.md of
+    handbook-base: the release notes of a version are its section of the changelog)."""
+    path = ds_dir / CHANGELOG
+    if not path.is_file():
+        raise Failure([Finding(CHANGELOG, f"no {CHANGELOG} next to VERSION", f"add {CHANGELOG} "
+                               f"(Keep a Changelog 1.1.0) with a section ## [{version}] for the "
+                               "release in VERSION")])
+    lines = path.read_text(encoding="utf-8").splitlines()
+    heading = re.compile(rf"## \[?v?{re.escape(version)}\]?(\s.*)?")
+    start = next((n for n, line in enumerate(lines) if heading.fullmatch(line.strip())), None)
+    if start is None:
+        raise Failure([Finding(CHANGELOG, f"has no entry for VERSION {version}", f"add a section "
+                               f"## [{version}] to {CHANGELOG} with the changes of the release, "
+                               "or set VERSION to the release it describes")])
+    end = next((n for n in range(start + 1, len(lines)) if lines[n].startswith("## ")), len(lines))
+    return "\n".join(lines[start:end])
+
+
+def breaking(previous, version):
+    """Whether `version` may break `previous`: a higher major, or a higher minor below 1.0.0."""
+    old, new = ([int(p) for p in SEMVER.fullmatch(v).groups()[:3]] for v in (previous, version))
+    return new[0] > old[0] or (new[0] == old[0] == 0 and new[1] > old[1])
+
+
+def released_tokens(release):
+    """The tokens of a design-system release as {token: deprecated?}, from its json/tokens.json,
+    and its version."""
+    data = read_json(release / "json" / "tokens.json")
+    tokens = {}
+    for permutation in data["permutations"]:
+        for token_id, token in permutation["tokens"].items():
+            tokens[token_id] = tokens.get(token_id, False) or bool(token.get("$deprecated"))
+    return tokens, data["version"]
+
+
+def since_problems(previous, fresh, ds_dir):
+    """Tokens of the previous release that the new one removes without a breaking version or
+    without an earlier `$deprecated`; a breaking version needs migration notes in CHANGELOG.md."""
+    try:
+        before, old = released_tokens(previous)
+        if not SEMVER.fullmatch(old):
+            raise ValueError(f"version {old!r} is not a semantic version")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Usage(f"--since {previous}: no design-system release with json/tokens.json ({error})")
+    after, new = released_tokens(fresh)
+    major = breaking(old, new)
+    problems = []
+    for token_id in sorted(set(before) - set(after)):
+        if not major:
+            problems.append(Finding(token_id, f"removed since {old} without a major version",
+                                    f"keep {token_id} with $deprecated until the next major "
+                                    "version, or raise the major version in VERSION"))
+        elif not before[token_id]:
+            problems.append(Finding(token_id, f"removed without a $deprecated in {old}", f"keep "
+                                    f"{token_id} with $deprecated for at least one minor release "
+                                    "before a major version removes it"))
+    entry = changelog_entry(ds_dir, new)
+    if major and not re.search(r"^###? .*\bMigration\b", entry, flags=re.M | re.I):
+        problems.append(Finding(CHANGELOG, f"the entry of {new} has no migration notes, which a "
+                                f"major version after {old} needs", f"add a section ### Migration "
+                                f"to the entry of {new} in {CHANGELOG}: what products change"))
+    return problems
 
 
 def base_version():
@@ -1614,7 +1768,7 @@ def out_problem(ds_dir, config, out):
     problem = oc_release.replace_problem(out, config["name"])
     if problem:
         return Finding(out, problem, "pass --out to a missing or empty folder, or to an earlier "
-                       "release of this design system", text=problem)
+                       "release of this design system")
     elsewhere = "pass --out to a folder outside the sources, the brand release and the base"
     resolver = (ds_dir / config["resolver"]).resolve()
     files = [ds_dir / CONFIG, ds_dir / "VERSION", ds_dir / EXTENSIONS, resolver]
@@ -1628,11 +1782,11 @@ def out_problem(ds_dir, config, out):
         folders.add((ds_dir / config["brand"]).resolve())
     for file in files:
         if out == file or file.is_relative_to(out):
-            return Finding(out, f"is or contains the source {file}; refusing to build there",
+            return Finding(out, f"is or contains the source {shown(file)}; refusing to build there",
                            elsewhere)
     for folder in sorted(folders):
         if out == folder or folder.is_relative_to(out) or out.is_relative_to(folder):
-            return Finding(out, f"is, contains or lies inside {folder}; refusing to build there",
+            return Finding(out, f"is, contains or lies inside {shown(folder)}; refusing to build there",
                            elsewhere)
     return None
 
@@ -1655,9 +1809,10 @@ def differences(expected, actual):
 
 PLACEHOLDER = "Placeholder written by ds.py init"
 # What a folder may hold before `init`: version control, vendored releases, the Terrazzo
-# installation; in design/ of a product also the embedded brand and the VERSION it shares.
+# installation; in design/ of a product also the embedded brand and the VERSION and CHANGELOG.md
+# it shares.
 INIT_IGNORED = {".git", "external", DS_TOOLS}
-INIT_IGNORED_EMBEDDED = {"brand", "VERSION"}
+INIT_IGNORED_EMBEDDED = {"brand", "VERSION", CHANGELOG}
 # The semantic tokens of a new design system: (token, brand role, description). Each reads a role
 # of the brand release (spec/colour.md of brand-base), whose own checks guarantee the contrast of
 # the pairs below.
@@ -1683,7 +1838,11 @@ INIT_PAIRS = [
 
 
 class Usage(Exception):
-    """A usage error: exit code 2."""
+    """A usage error: exit code 2; `where` names the command, such as `ds.py init`."""
+
+    def __init__(self, message, where=None):
+        super().__init__(message)
+        self.where = where
 
 
 def posix_relpath(path, start):
@@ -1700,12 +1859,12 @@ def init_brand(ds_dir, embedded, brand_arg):
                 if embedded and not brand_arg else
                 "vendor the brand release (the dist/ of a brand-base tag) first, into external/brand/ "
                 "of the design system, or pass its folder with --brand")
-        raise Failure([Finding(where, f"no brand release in {root}", hint)], code=2)
+        raise Failure([Finding(where, f"no brand release in {shown(root)}", hint)], code=2)
     problems, manifest = brand_release_problems(root)
     if not problems:
         problems = font_problems(manifest)
     if problems:
-        raise Failure(prefixed(f"brand release {root}", brand_hint(problems, manifest), where=root))
+        raise Failure(located(root, brand_hint(problems, manifest)))
     try:
         tokens = read_json(root / "tokens" / "tokens.json")
         colour = tokens["color"]
@@ -1749,6 +1908,60 @@ def licence_placeholder(licence):
             f"`reuse download {licence}`.\n")
 
 
+def init_changelog(ds_dir):
+    """CHANGELOG.md of a new design system, with an entry for its VERSION (the one already in
+    design/ of a product with an embedded brand, else 0.1.0)."""
+    version = "0.1.0"
+    if (ds_dir / "VERSION").is_file():
+        found = (ds_dir / "VERSION").read_text(encoding="utf-8").strip()
+        version = found if SEMVER.fullmatch(found) else version
+    return (
+        "# Changelog\n\n"
+        "All notable changes to this design system are documented here. The format follows\n"
+        "[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow\n"
+        "[Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). Every major version has\n"
+        "a section Migration that says what products change.\n\n"
+        "## [Unreleased]\n\n"
+        f"## [{version}]\n\n"
+        "### Added\n\n"
+        "- The design system: semantic colour tokens read from the roles of the brand release.\n")
+
+
+def init_agents(repository, design, title):
+    """Writes AGENTS.md with a section Commands for the design system, or appends the section to
+    an AGENTS.md without one; returns whether it wrote. `design` is design/ of a product for an
+    embedded design system, else None."""
+    target = posix_relpath(design, repository) if design else "."
+    base = (posix_relpath(BASE, repository) if BASE.is_relative_to(repository)
+            else "external/design-system-base")
+    tool = f"python3 {base}/tools/ds.py"
+    section = "\n".join([
+        "## Commands",
+        "",
+        f"- `{tool} install {target}` – installs the pinned Terrazzo into `.ds-tools/` (once; needs",
+        "  network).",
+        f"- `{tool} check {target}` – checks the design system.",
+        f"- `{tool} build {target}` – builds the release into "
+        + ("`dist/design-system/`." if design else "`dist/`."),
+        f"- `{tool} build {target} --check` – checks that the built release is up to date.",
+    ]) + "\n"
+    agents = repository / "AGENTS.md"
+    if not agents.is_file():
+        write(agents, f"# AGENTS.md – {repository.name}\n\n{title}: semantic tokens on the brand "
+              "release, built with design-system-base.\n\n" + section)
+        return True
+    text = agents.read_text(encoding="utf-8")
+    if re.search(r"^## Commands\s*$", text, flags=re.M):
+        if "ds.py" not in text:
+            notify(Finding(agents, "has a section Commands without the commands of ds.py",
+                           f"add `{tool} check {target}` and `{tool} build {target}` to the "
+                           "section Commands of AGENTS.md", level="note"))
+        return False
+    with agents.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(("" if text.endswith("\n") else "\n") + "\n" + section)
+    return True
+
+
 def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None,
          copyright=None, force=False):
     """Writes a minimal design system into ds_dir that `check` and `build` pass at once against
@@ -1778,7 +1991,9 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
         raise Usage("--copyright must be one non-blank line, such as 2026 Example Co")
     slug = manifest["brand"]["slug"] if SEGMENT.fullmatch(manifest["brand"]["slug"]) else "tokens"
     src = ds_dir if embedded else ds_dir / "src"
-    semantic = src / ("tokens.json" if embedded else "semantic.json")
+    # Token files end in .tokens.json, as the DTCG format recommends; .json is accepted too.
+    semantic, primitive = src / "semantic.tokens.json", src / "primitive.tokens.json"
+    dark_file = src / "modes" / "dark.tokens.json"
     resolver = src / f"{slug}.resolver.json"
     repository = ds_dir.parent if embedded else ds_dir
     dark = "dark" in contexts
@@ -1790,12 +2005,12 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
                        "first.",
         "sets": {
             "brand": {"sources": [ref(root / "tokens" / "tokens.json")]},
-            "primitive": {"sources": [ref(src / "primitive.json")]},
+            "primitive": {"sources": [ref(primitive)]},
             "semantic": {"sources": [ref(semantic)]},
         },
         "modifiers": {"colorScheme": {
             "description": "Colour scheme, from the contexts of the brand",
-            "contexts": {"light": [], **({"dark": [ref(src / "modes" / "dark.json")]} if dark else {})},
+            "contexts": {"light": [], **({"dark": [ref(dark_file)]} if dark else {})},
             "default": "light",
         }},
         "resolutionOrder": [{"$ref": "#/sets/brand"}, {"$ref": "#/sets/primitive"},
@@ -1807,7 +2022,7 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
         "title": title or f"{brand_name} design system",
         "licence": licence,
         "copyright": copyright,
-        "profile": "embedded" if embedded else "separate",
+        "placement": "embedded" if embedded else "separate",
         "brand": posix_relpath(root, ds_dir) + "/",
         "resolver": posix_relpath(resolver, ds_dir),
         "contrast": {"level": "AA", "pairs": INIT_PAIRS},
@@ -1818,8 +2033,11 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     files = {
         ds_dir / CONFIG: dumps(config),
         ds_dir / "VERSION": "0.1.0\n",
+        ds_dir / CHANGELOG: init_changelog(ds_dir),
+        repository / ".gitattributes": "# Line endings stay LF on every platform, so builds are byte-identical.\n"
+                                       "* text=auto eol=lf\n",
         resolver: dumps(resolver_data),
-        src / "primitive.json": dumps({"$description": "Own primitives of the design system, such "
+        primitive: dumps({"$description": "Own primitives of the design system, such "
                                        "as a gray scale under color.gray; the brand's colours "
                                        "come from the brand release."}),
         semantic: dumps(colour_tokens("light", True)),
@@ -1830,8 +2048,8 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
             "None yet.\n"),
     }
     if dark:
-        files[src / "modes" / "dark.json"] = dumps(colour_tokens("dark", False))
-    text = licence_text(ds_dir, {"licence": licence, "profile": config["profile"]})
+        files[dark_file] = dumps(colour_tokens("dark", False))
+    text = licence_text(ds_dir, {"licence": licence, "placement": config["placement"]})
     known = [BASE / "LICENSES" / f"{licence}.txt", root / "LICENSES" / f"{licence}.txt"]
     source = next((k for k in known if k.is_file()), None)
     files[text] = source.read_text(encoding="utf-8") if source else licence_placeholder(licence)
@@ -1869,12 +2087,13 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
         write(ignore, f"# The Terrazzo installation of `ds.py install`.\n{DS_TOOLS}/\n")
         written.append(ignore)
     elif not {f"{DS_TOOLS}/", DS_TOOLS, f"/{DS_TOOLS}/", f"/{DS_TOOLS}"} & set(lines):
-        with ignore.open("a", encoding="utf-8") as handle:
+        with ignore.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(("\n" if lines and lines[-1] else "") + f"{DS_TOOLS}/\n")
         written.append(ignore)
+    if init_agents(repository, ds_dir if embedded else None, config["title"]):
+        written.append(repository / "AGENTS.md")
     for path in kept:
-        notify(Finding(path, "exists and was kept", level="note",
-                       text=f"{path}: exists and was kept"))
+        notify(Finding(path, "exists and was kept", level="note"))
     return written, kept
 
 
@@ -1895,20 +2114,27 @@ def findings_json(command, target, findings):
     })
 
 
-def parser_for(json_mode):
+def parser_for():
     class Parser(argparse.ArgumentParser):
-        def error(self, message):
-            if json_mode:
-                raise Usage(f"{self.prog}: {message}")
-            super().error(message)
+        def error(self, message):  # reported as a finding, in the text form or with --json
+            raise Usage(message, where=self.prog)
 
-    parser = Parser(description=__doc__.splitlines()[0])
+    parser = Parser(prog="ds.py", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     shared = Parser(add_help=False)
     shared.add_argument("--json", action="store_true", help="print the findings as one JSON "
                         "object to stdout (exit 0: no errors, 1: errors, 2: usage or tool error)")
-    first = commands.add_parser("init", parents=[shared], help="write a minimal design system")
-    first.add_argument("ds_dir", type=Path)
+    folder = {"type": Path, "metavar": "ds-dir", "help": "the folder of design-system.json: the "
+              "repository of a separate design system, design/ of a product for an embedded one"}
+
+    def command(name, summary, description):
+        sub = commands.add_parser(name, parents=[shared], help=summary, description=description)
+        sub.add_argument("ds_dir", **folder)
+        return sub
+
+    first = command("init", "write a minimal design system", "Write a minimal design system on "
+                    "the vendored brand release that check and build pass at once; never replaces "
+                    "a file.")
     first.add_argument("--licence", required=True, help="SPDX identifier or LicenseRef-…")
     first.add_argument("--name", help="release name <owner>/<repository>; default: the brand's "
                        "owner with design-system (separate) or the product's folder (embedded)")
@@ -1917,17 +2143,25 @@ def parser_for(json_mode):
                        "(separate) or ../dist/brand/ (embedded)")
     first.add_argument("--copyright", required=True, help="SPDX-FileCopyrightText of the "
                        "release, such as \"2026 Example Co\"")
-    first.add_argument("--embedded", action="store_true", help="the embedded profile, in design/ "
-                       "of a product")
+    first.add_argument("--embedded", action="store_true", help="embed the design system in design/ "
+                       "of the one product that uses it")
     first.add_argument("--force", action="store_true", help="add only the missing files to a "
                        "folder that is not empty")
-    commands.add_parser("install", parents=[shared]).add_argument("ds_dir", type=Path)
-    commands.add_parser("check", parents=[shared]).add_argument("ds_dir", type=Path)
-    build = commands.add_parser("build", parents=[shared])
-    build.add_argument("ds_dir", type=Path)
-    build.add_argument("--out", type=Path, help="default: dist/ of a separate design system, "
+    command("install", "install the pinned Terrazzo into <ds-dir>/.ds-tools/", "Copy the base's "
+            "package.json and package-lock.json into <ds-dir>/.ds-tools/ and run npm ci there; "
+            "the only command that needs network.")
+    command("check", "check the design system", "Validate design-system.json, VERSION and "
+            "CHANGELOG.md, resolve every permutation with Terrazzo and check names, modes, "
+            "colours, contrast, scales and extensions.md.")
+    build = command("build", "check and build the release", "Run every check and write the "
+                    "release (outputs, licences, manifest.json, SHA256SUMS).")
+    build.add_argument("--out", type=Path, help="the folder of the release; default: dist/ of a "
+                       "separate design system, "
                        "dist/design-system/ of the product of an embedded one")
     build.add_argument("--check", action="store_true", help="compare a fresh build with --out")
+    build.add_argument("--since", type=Path, metavar="PREVIOUS", help="a previous release of the "
+                       "design system: report tokens it has that this build removes without a "
+                       "major version or an earlier $deprecated")
     return parser
 
 
@@ -1962,11 +2196,14 @@ def run_command(args, ds_dir):
                 raise Failure([problem])
         fresh = workdir / "dist"
         build_dist(ds_dir, fresh, workdir)
+        if args.since:
+            problems = since_problems(args.since.resolve(), fresh, ds_dir)
+            if problems:
+                raise Failure(problems)
         if args.check:
             problems = differences(fresh, out)
             if problems:
-                raise Failure(problems + [Finding(out, "run the build again", level="note",
-                                                  text="build --check: run the build again")])
+                raise Failure(problems + [Finding(out, "run the build again", level="note")])
             return f"build --check: {out}: up to date"
         try:
             if out.exists():
@@ -1974,41 +2211,42 @@ def run_command(args, ds_dir):
             shutil.copytree(fresh, out)
         except OSError as error:
             raise Failure([Finding(out, f"cannot replace it: {error}", f"check the permissions "
-                                   f"of {out}, or pass --out to another folder",
-                                   text=f"build: cannot replace {out}: {error}")])
+                                   f"of {out}, or pass --out to another folder")])
         return f"build: {out}: {len(read_json(out / oc_release.MANIFEST)['files'])} file(s)"
 
 
 def main(argv=None):
     """The command line; returns 0 (no errors), 1 (errors found) or 2 (usage error, or the tool
     could not run). With --json, stdout holds exactly one JSON object with the findings."""
-    global _COLLECTED
+    global _COLLECTED, _TARGET
     argv = [str(a) for a in (sys.argv[1:] if argv is None else argv)]
-    json_mode = "--json" in argv
     try:
-        args = parser_for(json_mode).parse_args(argv)
+        args = parser_for().parse_args(argv)
     except Usage as error:
         command = next((a for a in argv if a in COMMANDS), "")
-        print(findings_json(command, "", [Finding("usage", str(error), "run `ds.py --help` or "
-                                                  f"`ds.py {command or '<command>'} --help`")]),
-              end="")
+        usage = Finding(error.where or "ds.py", str(error), f"run `{error.where or 'ds.py'} --help`")
+        if "--json" in argv:
+            print(findings_json(command, "", [usage]), end="")
+        else:
+            print(usage.as_text(), file=sys.stderr)
         return 2
     ds_dir = args.ds_dir.resolve()
     _COLLECTED = [] if args.json else None
     if Draft202012Validator is None:
         _COLLECTED = None
         missing = Finding("jsonschema", "the Python package is not installed", "enter the dev "
-                          "shell, or install the Python package jsonschema",
-                          text="jsonschema not installed: enter the dev shell")
-        print(findings_json(args.command, args.ds_dir, [missing]) if args.json else missing,
+                          "shell, or install the Python package jsonschema")
+        print(findings_json(args.command, args.ds_dir, [missing]) if args.json else missing.as_text(),
               end="" if args.json else "\n", file=sys.stdout if args.json else sys.stderr)
         return 2
+    _TARGET = ds_dir
     try:
         try:
             output, code, failures = run_command(args, ds_dir), 0, []
         except Usage as error:
             output, code = None, 2
-            failures = [Finding("usage", str(error), f"run `ds.py {args.command} --help`")]
+            where = error.where or f"ds.py {args.command}"
+            failures = [Finding(where, str(error), f"run `{where} --help`")]
         except Failure as failure:
             output, code, failures = None, failure.code, failure.problems
         except OSError as error:  # an unreadable file: the tool could not run
@@ -2017,7 +2255,7 @@ def main(argv=None):
                                 "check that the file exists and can be read")]
         collected = _COLLECTED or []
     finally:
-        _COLLECTED = None
+        _COLLECTED, _TARGET = None, None
     if args.json:
         print(findings_json(args.command, args.ds_dir, collected + failures), end="")
         return code
@@ -2025,7 +2263,7 @@ def main(argv=None):
         print(output)
         return 0
     for problem in failures:
-        print(problem, file=sys.stderr)
+        print(problem.as_text(), file=sys.stderr)
     errors = sum(1 for f in failures if f.level == "error")
     print(f"{args.command}: {errors} problem(s)", file=sys.stderr)
     return code
@@ -2033,4 +2271,6 @@ def main(argv=None):
 
 if __name__ == "__main__":
     os.umask(0o022)
+    for stream in (sys.stdout, sys.stderr):  # UTF-8 on every platform, also on Windows consoles
+        stream.reconfigure(encoding="utf-8")
     sys.exit(main())

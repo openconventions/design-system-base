@@ -69,19 +69,27 @@ class Adoption(unittest.TestCase):
         ds_dir = self.separate()
         code, out, err = run("init", ds_dir, *LICENCE)
         self.assertEqual(code, 0, err)
-        self.assertIn("wrote 12 file(s)", out)
+        self.assertIn("wrote 15 file(s)", out)
         self.assertIn("note: LICENSES/LicenseRef-Example-Co.txt: is a placeholder", err)
         config = json.loads((ds_dir / ds.CONFIG).read_text())
-        self.assertEqual({k: config[k] for k in ("name", "title", "profile", "brand", "resolver")},
+        self.assertEqual({k: config[k] for k in ("name", "title", "placement", "brand", "resolver")},
                          {"name": "example-co/design-system", "title": "Example Co design system",
-                          "profile": "separate", "brand": "external/brand/",
+                          "placement": "separate", "brand": "external/brand/",
                           "resolver": "src/example.resolver.json"})
         self.assertEqual(config["outputs"], ["json", "contrast", "css"])
         self.assertEqual((ds_dir / "VERSION").read_text(), "0.1.0\n")
         resolver = json.loads((ds_dir / "src" / "example.resolver.json").read_text())
         self.assertEqual(list(resolver["sets"]), ["brand", "primitive", "semantic"])
         self.assertEqual(resolver["modifiers"]["colorScheme"]["contexts"],
-                         {"light": [], "dark": [{"$ref": "modes/dark.json"}]})
+                         {"light": [], "dark": [{"$ref": "modes/dark.tokens.json"}]})
+        self.assertEqual(resolver["sets"]["semantic"], {"sources": [{"$ref": "semantic.tokens.json"}]})
+        self.assertIn("## [0.1.0]\n", (ds_dir / "CHANGELOG.md").read_text())
+        self.assertEqual((ds_dir / ".gitattributes").read_text().splitlines()[-1], "* text=auto eol=lf")
+        agents = (ds_dir / "AGENTS.md").read_text()
+        self.assertIn("## Commands\n", agents)
+        self.assertIn("`python3 external/design-system-base/tools/ds.py check .`", agents)
+        written = [p for p in ds_dir.rglob("*") if p.is_file() and "external" not in p.parts]
+        self.assertEqual([p.name for p in written if b"\r" in p.read_bytes()], [])
         self.assertIn(".ds-tools/", (ds_dir / ".gitignore").read_text().splitlines())
         reuse = (ds_dir / "REUSE.toml").read_text()
         self.assertIn('path = "**"\nprecedence = "closest"\n', reuse)
@@ -115,13 +123,17 @@ class Adoption(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual((design / "VERSION").read_text(), "2.0.0\n")
         config = json.loads((design / ds.CONFIG).read_text())
-        self.assertEqual((config["profile"], config["brand"], config["resolver"], config["name"]),
+        self.assertEqual((config["placement"], config["brand"], config["resolver"], config["name"]),
                          ("embedded", "../dist/brand/", "example.resolver.json", "example-co/shop"))
-        self.assertTrue((design / "tokens.json").is_file())
+        self.assertTrue((design / "semantic.tokens.json").is_file())
+        self.assertIn("## [2.0.0]\n", (design / "CHANGELOG.md").read_text(), "the shared VERSION")
+        self.assertIn("ds.py build design` – builds the release into `dist/design-system/`",
+                      (product / "AGENTS.md").read_text())
+        self.assertTrue((product / ".gitattributes").is_file())
         self.assertTrue((product / "LICENSES" / "LicenseRef-Example-Co.txt").is_file())
         self.assertFalse((design / "LICENSES").exists())
         reuse = (design / "REUSE.toml").read_text()
-        self.assertIn('"tokens.json"', reuse)
+        self.assertIn('"semantic.tokens.json"', reuse)
         self.assertNotIn('"**"', reuse, "the embedded brand in design/brand/ keeps its own rights")
         code, out, err = run("build", design)
         self.assertEqual(code, 0, err)
@@ -157,7 +169,7 @@ class Adoption(unittest.TestCase):
                          (ROOT / "LICENSES" / "Apache-2.0.txt").read_bytes())
         self.assertEqual(json.loads((ds_dir / ds.CONFIG).read_text())["copyright"],
                          "2026 Example Co")
-        semantic = ds_dir / "src" / "semantic.json"
+        semantic = ds_dir / "src" / "semantic.tokens.json"
         semantic.write_text("{}\n")
         (ds_dir / "VERSION").unlink()
         code, data = findings("init", ds_dir, *apache)
@@ -176,6 +188,21 @@ class Adoption(unittest.TestCase):
                              "--force")[0], 0)
         self.assertEqual((other / ".gitignore").read_text(), "node_modules/\n.ds-tools/\n")
         self.assertIn("reuse download MIT", (other / "LICENSES" / "MIT.txt").read_text())
+        # An existing AGENTS.md gets the section Commands once; one with its own section a note.
+        agents = self.separate("agents") / "AGENTS.md"
+        agents.write_text("# AGENTS.md – agents\n\nRead `.agents/handbook.md` first.")
+        self.assertEqual(run("init", agents.parent, *LICENCE, "--force")[0], 0)
+        text = agents.read_text()
+        self.assertTrue(text.startswith("# AGENTS.md – agents\n\nRead `.agents/handbook.md` first.\n\n"
+                                        "## Commands\n"), text)
+        self.assertEqual(run("init", agents.parent, *LICENCE, "--force")[0], 0)
+        self.assertEqual(agents.read_text(), text, "appended once")
+        commands = self.separate("commands") / "AGENTS.md"
+        commands.write_text("# AGENTS.md\n\n## Commands\n\n- `make` – builds everything.\n")
+        code, data = findings("init", commands.parent, *LICENCE, "--force")
+        self.assertEqual(code, 0, data)
+        self.assertIn(("note", "AGENTS.md"), [(f["level"], f["where"]) for f in data["findings"]])
+        self.assertNotIn("ds.py", commands.read_text())
 
     def test_init_usage_errors(self):
         ds_dir = self.root / "empty"
@@ -196,9 +223,15 @@ class Adoption(unittest.TestCase):
         code, data = findings("init", self.separate("blank"), "--licence", "MIT",
                               "--copyright", " ")
         self.assertEqual(code, 2, "a blank copyright")
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exit:
-            ds.main(["init", str(self.separate("text"))])
-        self.assertEqual(exit.exception.code, 2, "argparse's usage error in the text output")
+        code, _, err = run("init", self.separate("text"))
+        self.assertEqual(code, 2, "argparse's usage error in the text output")
+        self.assertEqual(err, "error: ds.py init: the following arguments are required: --licence, "
+                              "--copyright\n  hint: run `ds.py init --help`\n")
+        code, data = findings("init", self.separate("json"))
+        self.assertEqual([(f["where"], f["hint"]) for f in data["findings"]],
+                         [("ds.py init", "run `ds.py init --help`")])
+        code, data = findings("bogus")
+        self.assertEqual((code, data["findings"][0]["where"]), (2, "ds.py"))
         brand = self.separate("broken") / "external" / "brand"
         (brand / "RIGHTS.md").write_text("edited\n")
         code, data = findings("init", brand.parent.parent, *LICENCE)
@@ -209,7 +242,7 @@ class Adoption(unittest.TestCase):
 
     def test_findings_name_how_to_fix_every_error(self):
         ds_dir = self.initialised()
-        semantic = ds_dir / "src" / "semantic.json"
+        semantic = ds_dir / "src" / "semantic.tokens.json"
         grey = {"colorSpace": "srgb", "components": [0.6, 0.6, 0.6], "hex": "#999999"}
         edit(semantic, lambda d: (
             d["content"].update({"x-note": {"$value": grey}, "muted": {"$value": grey}}),
@@ -230,11 +263,13 @@ class Adoption(unittest.TestCase):
         self.assertIn("add `- x-note: <why the vocabulary does not cover it>` to extensions.md",
                       by_where["content.x-note"]["hint"])
         self.assertIn("rename error.default", by_where["error.default"]["hint"])
-        # The text output stays as it was.
+        # The text output: `<level>: <where>: <message>` and an indented hint (spec/tooling.md).
         code, _, err = run("check", ds_dir)
-        self.assertIn("contrast: content.muted on surface.default [colorScheme=light]: 2.84 : 1 "
-                      "is below 4.5 : 1 (text)", err)
-        self.assertNotIn("hint", err)
+        self.assertIn("error: content.muted on surface.default [colorScheme=light]: 2.84 : 1 "
+                      "is below 4.5 : 1 (text)\n  hint: change content.muted or surface.default", err)
+        self.assertIn("error: content.x-note: the own name 'x-note' is not listed with a reason in "
+                      "extensions.md\n  hint: add `- x-note:", err)
+        self.assertTrue(err.endswith("check: 3 problem(s)\n"), err)
 
     def test_configuration_errors_name_the_field(self):
         ds_dir = self.initialised()

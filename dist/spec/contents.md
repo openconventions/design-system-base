@@ -1,0 +1,21 @@
+# Contents
+
+| Level | Content |
+| --- | --- |
+| Required (MUST) | Source in the DTCG format with descriptions; tiers `primitive` and `semantic`, products read only `semantic`; colour roles for surface, content, border, action, brand, the intents `info`, `success`, `warning` and `danger`, and focus, with an `on-` pair for every role used as a fill, and contrast rules; type with families, a role scale, weights and line heights; spacing and sizes including a minimum target size; radii and border widths; focus with colour, width and offset; motion with durations, easings and a rule for reduced motion; at least one mode context; versioning with `$deprecated`; accessibility guidance |
+| Recommended (SHOULD) | Light and dark (required for native apps); high contrast and colour-vision variants; a sparse `component` tier (tokens of UI components); elevation, opacity and layers; breakpoints and layout grid for screen products; icon rules including mirroring for right-to-left; content guidelines; a contribution process; generated platform outputs |
+| Optional (MAY) | Density as a mode; several brands; dynamic colour; data-visualisation palettes; syntax and skeleton colours; a library of UI components; illustration; print values through `$extensions` |
+
+## Interaction contracts instead of UI components
+
+A UI component here is a building block of a product's interface, not a kit component of the
+handbook. A design system SHOULD document, for each recurring building block, its anatomy,
+variants, states, focus behaviour and status semantics: button, field, dialog and sheet, status
+badge, notice, empty state, segmented control and toast. Products implement them with their own
+framework.
+
+## Base styles
+
+A design system SHOULD ship base CSS for focus rings, reduced motion, a skip link, visually hidden
+text, logical properties (`margin-inline` rather than `margin-left`) and print. Status MUST never
+be conveyed by colour alone.
