@@ -127,6 +127,16 @@ All notable changes to this repository are documented here. The format follows
 
 ### Changed
 
+- Documentation: `README.md` follows the shared outline of the Open Conventions READMEs and says
+  what the outputs are (CSS variables, and flat values in `ts/tokens.ts` for platforms without
+  CSS) instead of promising more; what `init` writes stays in `docs/reference-tool.md#init`, which
+  now names the `dark` context and `VERSION` 0.1.0, and the vendoring of common and brand-base
+  moves to `AGENTS.md`. `spec/README.md` has the sections Principles, Documents, Extension model
+  (formerly "Extension points", anchor `#extension-model`) and Reference tool, like the other
+  bases, and its list of what is deliberately not extensible gives each reason in the present
+  tense. `ds.py` is called the reference tool everywhere; `spec/outputs.md` names its section on
+  tools "Tools".
+
 - `ds.py` uses the shared code of common, `oc_tools.py`, instead of its own copies (decision 0031
   of the project handbook): the findings model (with its adapter that shows a path relative to
   the target), its text and JSON output, the parser that reports a wrong command line, the WCAG

@@ -123,7 +123,7 @@ may already use it.
 }
 ```
 
-How the reference pipeline writes these selectors, and its limits with nested modes, is in
+How the reference tool writes these selectors, and its limits with nested modes, is in
 [its documentation](../docs/reference-tool.md#css).
 
 ## Accent overrides

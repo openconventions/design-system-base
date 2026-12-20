@@ -78,7 +78,7 @@ Before 1.0.0 a minor version may break, as Semantic Versioning allows. A value t
 contrast rule MUST fail the build; it is never released.
 
 A token's DTCG `$deprecated` (`true` or the reason with its replacement) MUST reach products: it
-stays on the token in `json/tokens.json`, and the reference pipeline writes it as `@deprecated` in
+stays on the token in `json/tokens.json`, and the reference tool writes it as `@deprecated` in
 `ts/tokens.ts` and as a comment before the variable in `css/tokens.css`. The build SHOULD compare
 with the previous release and fail for a token removed without a major version, or in a major
 version without a `$deprecated` in the previous release.

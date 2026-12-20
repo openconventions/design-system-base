@@ -1,8 +1,8 @@
 # Design-system specification
 
 Version 0.1.0 (draft). This specification defines a design system that sits between a brand and
-the products that use it: semantic tokens with one vocabulary, modes, generated outputs for every
-platform, base styles and interaction contracts.
+the products that use it: semantic tokens with one vocabulary, modes, generated outputs for the
+web and for platforms without CSS, base styles and interaction contracts.
 
 The conformance language of the [shared specification][common-spec] applies: BCP 14 key words
 in capitals are normative. Terms such as placement, mode, modifier, context, permutation, surface,
@@ -38,13 +38,7 @@ variant and UI component have one meaning across Open Conventions, defined in th
 The vocabulary in machine-readable form lives in [`vocabulary/v1.json`](../vocabulary/v1.json),
 schemas in [`schemas/v1/`](../schemas/v1/).
 
-## Reference implementation
-
-The reference pipeline is `tools/ds.py` with Terrazzo; how it behaves, with its command lines,
-limits and mechanics, is in [its documentation](../docs/reference-tool.md), shipped with every
-release.
-
-## Extension points
+## Extension model
 
 A design system specialises this base with the six steps of the
 [extension model][extension-model] of common:
@@ -58,24 +52,29 @@ A design system specialises this base with the six steps of the
 | Deviation with a reason | None: the contrast ratios come from WCAG 2.2 and the other checks keep outputs consistent; a need the vocabulary misses is an own name, not a deviation. |
 | A built release referenced instead of copied | Products take `dist/` with its manifest, `SHA256SUMS`, licences and `REUSE.toml` ([outputs](outputs.md)) and never copy values. |
 
-Deliberately not extensible, because no plausible use needs it yet:
+Deliberately not extensible:
 
-- **Own outputs.** `outputs` lists the outputs of this base, each built by the reference
-  pipeline. An output for another platform is built by the organisation's own tooling from
-  `json/tokens.json`, which holds every permutation; shipping it inside the release would need a
-  plug-in interface of the pipeline, which waits for a pilot that needs one. Native platforms go
-  through the `platform` modifier and its free contexts. The [outputs](outputs.md) are fixed for
-  this version: a further one, such as a React wrapper of the tokens, a Tailwind theme or a native
-  platform, could come later as a MAY output in a minor version of this base, together with its
-  build in the reference pipeline; until then products wrap `ts/tokens.ts` or `css/tokens.css` in
-  their framework themselves.
+- **Own outputs.** `outputs` lists the outputs of this base, each built by the reference tool. An
+  output for another platform is built by the organisation's own tooling from `json/tokens.json`,
+  which holds every permutation; the reference tool has no plug-in interface for it. Native
+  platforms go through the `platform` modifier and its free contexts. The [outputs](outputs.md) are
+  fixed for this version: a further one, such as a React wrapper of the tokens, a Tailwind theme or
+  a native platform, belongs in a minor version of this base as a MAY output, together with its
+  build in the reference tool. Products wrap `ts/tokens.ts` or `css/tokens.css` in their framework
+  themselves.
 - **Own contrast levels or methods.** `AAA` covers stricter needs; other methods (APCA) are not a
-  stable standard yet.
-- **Ordering of own scales.** Own scale steps are not checked for order; declaring the order of
-  an own scale would be over-engineering.
+  stable standard.
+- **Ordering of own scales.** Own scale steps are not checked for order, because an own scale
+  declares no order.
 - **Excluded names.** They are excluded so that names mean the same in every design system; an
   own name with `x-` takes their place.
-- **A design system built on another one** (a group and its members), like a child brand: possible
-  later, not needed now.
+- **A design system built on another one** (a group and its members), as a child brand builds on
+  its parent: every design system builds on a brand release.
+
+## Reference tool
+
+The reference tool is `tools/ds.py`, which runs the pinned Terrazzo; how it behaves, with its
+command lines, limits and mechanics, is in [its documentation](../docs/reference-tool.md), shipped
+with every release.
 
 [extension-model]: common/extension-model.md

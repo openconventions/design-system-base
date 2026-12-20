@@ -1,6 +1,6 @@
 # The reference tool: ds.py
 
-`tools/ds.py` is the reference pipeline of the design-system specification, shipped in every
+`tools/ds.py` is the reference tool of the design-system specification, shipped in every
 release of design-system-base. This document describes how it behaves. What a design system, its
 release and a conforming tool must do is in the [specification](../spec/README.md); another
 implementation may differ wherever this document goes beyond it.
@@ -44,8 +44,9 @@ base's or whose Terrazzo packages have other versions than the pinned ones.
 
 `init` writes a minimal design system with the given `--licence` and `--copyright` on the vendored
 brand release (`--brand`, by default `external/brand/`, or `../dist/brand/` with `--embedded`) that
-`check` and `build` pass at once: the configuration, `VERSION`, a resolver with the sets `brand`,
-`primitive` and `semantic` and the modifier `colorScheme`, semantic tokens in `.tokens.json` files
+`check` and `build` pass at once: the configuration, `VERSION` 0.1.0, a resolver with the sets
+`brand`, `primitive` and `semantic` and the modifier `colorScheme` (`dark` only if the brand has a
+dark context), semantic tokens in `.tokens.json` files
 with the [required contents](../spec/contents.md#what-the-check-verifies) and their contrast pairs
 (the colours read from the brand's roles, starter values for the rest, and starter colours of the
 intents computed to reach 4.5 : 1 on the brand's backgrounds, each marked for the organisation to

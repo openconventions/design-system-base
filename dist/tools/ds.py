@@ -28,7 +28,7 @@ product.
 
 Needs Python 3.11 or later with jsonschema 4.18 or later, Node.js 20.12 or later and the Terrazzo
 packages pinned in the base's package-lock.json: installed next to the base (its own repository)
-or by `install` in <ds-dir>/.ds-tools/ (spec/outputs.md, reference pipeline).
+or by `install` in <ds-dir>/.ds-tools/ (spec/outputs.md, tools).
 """
 
 import colorsys

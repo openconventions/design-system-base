@@ -191,7 +191,7 @@
           }
         }
       ],
-      "description": "What the build writes: json, contrast and at least one platform output (css or ts); only outputs the reference pipeline builds (spec/outputs.md)."
+      "description": "What the build writes: json, contrast and at least one platform output (css or ts); only outputs the reference tool builds (spec/outputs.md)."
     }
   }
 }
