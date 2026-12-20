@@ -46,8 +46,8 @@ command line as `where`.
     {
       "level": "error",
       "where": "handbook.toml",
-      "message": "params.git_autonomy: 'everything' is not one of propose, local, branch, merge",
-      "hint": "Set params.git_autonomy in handbook.toml to one of propose, local, branch, merge."
+      "message": "params.git_autonomy: 'everything' is not one of propose, edit, local, branch, merge",
+      "hint": "Set params.git_autonomy in handbook.toml to one of propose, edit, local, branch, merge."
     },
     {
       "level": "note",
