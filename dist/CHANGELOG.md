@@ -6,6 +6,15 @@ All notable changes to this repository are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-21
+
+Ships common 0.2.0 and checks brand releases against brand-base 0.1.1.
+
+### Changed
+
+- Ships the next release of common: `oc_release.py verify` checks a release vendored in part
+  (`--vendir`), and findings may carry an `aspect`.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
@@ -20,5 +29,6 @@ All notable changes to this repository are documented here. The format follows
 - `tools/ds.py`, the reference tool on the pinned Terrazzo: `init`, `install`, `check` and `build`;
   documented in `docs/reference-tool.md`.
 
-[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/openconventions/design-system-base/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/openconventions/design-system-base/releases/tag/v0.1.0
