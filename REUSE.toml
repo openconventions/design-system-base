@@ -22,6 +22,7 @@ path = [
   "vendir.lock.yml",
   "flake.nix",
   "flake.lock",
+  "nix/**",
   "VERSION",
   ".editorconfig",
   ".gitattributes",

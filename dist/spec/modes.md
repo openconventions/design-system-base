@@ -99,13 +99,14 @@ neither the element nor an ancestor sets the attribute:
 
 Without an attribute or a matching setting, the modifier's default context applies.
 
-A design system MAY let an own modifier's context, or an own context of a reserved modifier,
-follow a further system setting: `systemSettings` in `design-system.json` maps it to one media
-feature, for example `(prefers-reduced-transparency: reduce)` for a context `reduced` of an own
-modifier `x-transparency`, or `(prefers-contrast: less)` for an own context `x-less` of
-`contrast`. It never replaces a setting of the table above and never names a default context,
-and a media feature switches only one context: neither one of the table nor another own setting
-may already use it.
+A design system MAY let an own modifier's context, an own context of a reserved modifier, or a
+context of `platform` follow a further system setting: `systemSettings` in `design-system.json`
+maps it to one media feature, for example `(prefers-reduced-transparency: reduce)` for a context
+`reduced` of an own modifier `x-transparency`, `(prefers-contrast: less)` for an own context
+`x-less` of `contrast`, or `(pointer: coarse)` for `touch` of `platform`, so larger targets
+follow a coarse pointer on the web. It never replaces a setting of the table above and never
+names a default context, and a media feature switches only one context: neither one of the table
+nor another own setting may already use it.
 
 <!-- validate: config.schema.json -->
 ```json
@@ -117,7 +118,8 @@ may already use it.
   "contrast": { "pairs": [{ "foreground": "content.default", "background": "surface.default" }] },
   "systemSettings": {
     "x-transparency": { "reduced": "(prefers-reduced-transparency: reduce)" },
-    "contrast": { "x-less": "(prefers-contrast: less)" }
+    "contrast": { "x-less": "(prefers-contrast: less)" },
+    "platform": { "touch": "(pointer: coarse)" }
   },
   "outputs": ["json", "contrast", "css"]
 }

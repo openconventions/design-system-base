@@ -18,6 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "example-co"
+# The tests take Terrazzo from node_modules/ of this repository and test the other places on
+# purpose; the Terrazzo that the dev shell names (DS_NODE_MODULES) would come first everywhere.
+NODE_MODULES = os.environ.pop("DS_NODE_MODULES", None)
 sys.path.insert(0, str(ROOT / "tools"))
 import ds  # noqa: E402
 
@@ -420,11 +423,11 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / "src" / "example.resolver.json", lambda r: r["modifiers"]["brand"].update(
             contexts={"example": [{"$ref": "../external/brand/tokens/tokens.json"}], "example-night": [
                 {"$ref": "../external/brand-night/tokens/tokens.json"}]}))
-        rerelease(night, lambda m: m["standard"].update(version="0.2.0"))
+        rerelease(night, lambda m: m["standard"].update(version="0.3.0"))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("error: external/brand-night/: manifest.json: built with brand-base 0.2.0; "
-                      "this release of design-system-base supports brand-base >=0.1.0 <0.2.0", err)
+        self.assertIn("error: external/brand-night/: manifest.json: built with brand-base 0.3.0; "
+                      "this release of design-system-base supports brand-base >=0.1.0 <0.3.0", err)
         self.assertNotIn("error: external/brand/:", err, "the main brand release passes")
         rerelease(night, lambda m: (m["standard"].update(version="0.1.0"), m["usage"].clear()))
         code, _, err = run("check", ds_dir)
@@ -463,7 +466,7 @@ class Pipeline(unittest.TestCase):
             ["brand: Additional properties are not allowed ('x-own' was unexpected)",
              "brand/slug: 'Example' does not match '^[a-z0-9]+(-[a-z0-9]+)*$'",
              "usage: 'onLight' is a required property"])
-        self.assertIn("manifest schema of brand-base >=0.1.0 <0.2.0", problems[0].hint)
+        self.assertIn("manifest schema of brand-base >=0.1.0 <0.3.0", problems[0].hint)
         # The fields common requires come through the schema of brand-base.
         self.assertIn("(root): 'executable' is a required property", [
             p.message for p in ds.brand_manifest_problems(
@@ -486,9 +489,9 @@ class Pipeline(unittest.TestCase):
     def test_the_brand_release_names_a_supported_version_of_brand_base(self):
         low, high = ds.BRAND_BASE_VERSIONS
         self.assertEqual(ds.brand_base_range(), f">={low} <{high}")
-        for version in ("0.1.0", "0.1.7"):
+        for version in ("0.1.0", "0.1.7", "0.2.0-rc.1", "0.2.0", "0.2.3"):
             self.assertTrue(ds.brand_base_supported(version), version)
-        for version in ("0.0.9", "0.1.0-rc.1", "0.2.0-rc.1", "0.2.0", "1.0.0", "0.1", None):
+        for version in ("0.0.9", "0.1.0-rc.1", "0.3.0-rc.1", "0.3.0", "1.0.0", "0.1", None):
             self.assertFalse(ds.brand_base_supported(version), version)
         # The specification states the range, and the vendored brand-base lies in it.
         self.assertIn(f"built with brand-base `{ds.brand_base_range()}`",
@@ -496,18 +499,21 @@ class Pipeline(unittest.TestCase):
         vendored = json.loads((ROOT / "external" / "brand-base" / "manifest.json").read_text())
         self.assertEqual(vendored["name"], ds.BRAND_BASE)
         self.assertTrue(ds.brand_base_supported(vendored["version"]), vendored["version"])
-        # One minor version at a time: that of the vendored brand-base, up to its next minor.
+        # The minor versions whose manifests the shipped schema reads: up to the one after the
+        # vendored brand-base, or after the next minor once it has been announced (0.2.0 adds only
+        # optional fields).
         major, minor, _ = map(int, (ROOT / "external" / "brand-base" / "VERSION").read_text()
                               .strip().split("-")[0].split("."))
-        self.assertEqual(ds.BRAND_BASE_VERSIONS, (f"{major}.{minor}.0", f"{major}.{minor + 1}.0"))
+        self.assertEqual(low, "0.1.0")
+        self.assertIn(high, (f"{major}.{minor + 1}.0", f"{major}.{minor + 2}.0"))
         self.assertEqual(vendored["version"], (ROOT / "external" / "brand-base" / "VERSION")
                          .read_text().strip())
         ds_dir = self.copy()
         brand = ds_dir / "external" / "brand"
-        rebuild = "hint: vendor a release of the brand built with brand-base >=0.1.0 <0.2.0"
+        rebuild = "hint: vendor a release of the brand built with brand-base >=0.1.0 <0.3.0"
         cases = {  # a newer brand-base may have a design-system-base for it, an older one not
-            "0.2.0": f"{rebuild}, or vendor a release of design-system-base that supports "
-                     "brand-base 0.2.0\n",
+            "0.3.0": f"{rebuild}, or vendor a release of design-system-base that supports "
+                     "brand-base 0.3.0\n",
             "0.0.9": f"{rebuild} (build the brand again with that brand-base)\n",
         }
         for version, hint in cases.items():
@@ -517,7 +523,7 @@ class Pipeline(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(f"error: external/brand/: manifest.json: built with brand-base "
                               f"{version}; this release of design-system-base supports brand-base "
-                              ">=0.1.0 <0.2.0\n  " + hint, err)
+                              ">=0.1.0 <0.3.0\n  " + hint, err)
         # A version that is no semantic version is the schema's error, not a version of brand-base.
         rerelease(brand, lambda m: m["standard"].update(version="7"))
         code, _, err = run("check", ds_dir)
@@ -872,9 +878,9 @@ class Pipeline(unittest.TestCase):
         ds_dir = self.copy()
         (ds_dir / ds.EXTENSIONS).unlink()
         code, _, err = run("check", ds_dir)
-        self.assertEqual(code, 1)
-        self.assertIn("content.on-x-loyalty: the own name 'x-loyalty' is not listed with a reason "
-                      "in extensions.md", err)
+        self.assertEqual(code, 0, err)  # a warning: the list documents, nothing breaks without it
+        self.assertIn("warning: content.on-x-loyalty: the own name 'x-loyalty' is not listed with "
+                      "a reason in extensions.md", err)
         (ds_dir / ds.EXTENSIONS).write_text(
             "# Extensions\n\nFree text about x-loyalty is no entry.\n\n"
             "- `x-loyalty`: the loyalty programme's colour\n"
@@ -947,7 +953,7 @@ class Pipeline(unittest.TestCase):
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
         at = "error: design-system.json#/systemSettings/"
-        self.assertIn(f"{at}colorScheme/dark: only an own modifier or an own context", err)
+        self.assertIn(f"{at}colorScheme/dark: only an own modifier, an own context", err)
         self.assertIn(f"{at}x-transparency/full: the default context needs no", err)
         self.assertIn(f"{at}motion/reduced: no such modifier context", err)
         # No media feature switches two contexts: neither a fixed nor another own one.
@@ -1130,6 +1136,70 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("an embedded design system lives in design/ of its product", err)
 
+    def test_an_embedded_design_system_on_a_vendored_separate_brand(self):
+        # A product of Example Co that embeds its design system in design/ on the separate brand
+        # it vendors into external/brand/, and keeps the release in design/dist/ because its own
+        # dist/ is ignored build output.
+        product = Path(self.tmp.name) / f"product-{self.id().rsplit('.', 1)[-1]}"
+        design = product / "design"
+        shutil.copytree(FIXTURE, design)
+        (design / "external").rename(product / "external")
+        (design / "LICENSES").rename(product / "LICENSES")
+        edit(design / ds.CONFIG, lambda d: d.update(placement="embedded", brand="../external/brand/",
+                                                    out="dist/"))
+        edit(design / "src" / "example.resolver.json", lambda r: r["sets"]["brand"].update(
+            sources=[{"$ref": "../../external/brand/tokens/tokens.json"}]))
+        code, out, err = run("build", design)
+        self.assertEqual(code, 0, err)
+        release = design / "dist"
+        self.assertIn(f"build: {release}:", out)
+        self.assertFalse((product / "dist").exists())
+        self.assertEqual(ds.oc_release.verify(release), [])
+        self.assertTrue((release / "brand" / "RIGHTS.md").is_file(), "the brand's fonts travel")
+        self.assertEqual(run("build", design, "--check")[0], 0)
+        # Without out, the release goes to the product's dist/design-system/ as before.
+        edit(design / ds.CONFIG, lambda d: d.pop("out"))
+        self.assertEqual(ds.default_out(design, ds.load_config(design)),
+                         product / "dist" / "design-system")
+
+    def test_terrazzo_from_the_environment_comes_first(self):
+        with mock.patch.dict(os.environ, {"DS_NODE_MODULES": str(ROOT / "node_modules")}):
+            self.assertEqual(ds.node_modules(FIXTURE), ROOT / "node_modules")
+        missing = Path(self.tmp.name) / "no-terrazzo"
+        with mock.patch.dict(os.environ, {"DS_NODE_MODULES": str(missing)}):
+            code, _, err = run("check", FIXTURE)
+        self.assertEqual(code, 2)
+        self.assertIn(f"error: DS_NODE_MODULES: {missing} holds no Terrazzo", err)
+        # The derivation that builds it ships with the release and reads its package-lock.json.
+        nix = (ROOT / "nix" / "terrazzo.nix").read_text()
+        self.assertIn("importNpmLock.buildNodeModules", nix)
+
+    def test_a_platform_context_may_follow_a_system_setting(self):
+        modifiers = {"platform": {"contexts": ["web", "touch"], "default": "web"}}
+        config = {"systemSettings": {"platform": {"touch": "(pointer: coarse)"}}}
+        self.assertEqual(ds.system_setting_problems(config, modifiers, VOCABULARY), [])
+        config = {"systemSettings": {"platform": {"web": "(pointer: fine)"}}}
+        self.assertEqual([p.message for p in ds.system_setting_problems(config, modifiers, VOCABULARY)],
+                         ["the default context needs no system setting"])
+
+    def test_a_font_with_its_own_licence_text(self):
+        ds_dir = self.copy()
+        brand = ds_dir / "external" / "brand"
+        shutil.copyfile(brand / "fonts" / "LicenseRef-Example-Font.txt", brand / "fonts" / "ofl-example-bold.txt")
+        rerelease(brand, lambda m: m["fonts"][1].update(licenceText="fonts/ofl-example-bold.txt"))
+        out = ds_dir / "dist"
+        code, _, err = run("build", ds_dir, "--out", out)
+        self.assertEqual(code, 0, err)
+        self.assertTrue((out / "fonts" / "ofl-example-bold.txt").is_file())
+        fonts = json.loads((out / "json" / "fonts.json").read_text())["fonts"]
+        self.assertEqual(fonts[1]["licenceText"], "fonts/ofl-example-bold.txt")
+        self.assertIn('"fonts/ofl-example-bold.txt"', (out / "REUSE.toml").read_text())
+        self.assertEqual(reuse_lint(out), "")
+        (brand / "fonts" / "ofl-example-bold.txt").unlink()
+        rerelease(brand, lambda m: None)
+        code, _, err = run("check", ds_dir)
+        self.assertIn("no licence text fonts/ofl-example-bold.txt in the release", err)
+
     def test_a_separate_design_system_builds_into_its_dist_by_default(self):
         ds_dir = self.copy()
         code, out, err = run("build", ds_dir)
@@ -1252,13 +1322,15 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / ds.CONFIG, lambda c: c["contrast"].update(pairs=[
             p for p in c["contrast"]["pairs"] if p["foreground"] != "info.text"]))
         code, out, _ = run("check", ds_dir, "--json")
-        self.assertEqual(code, 1)
-        found = {(f["where"], f["message"]): f["hint"] for f in json.loads(out)["findings"]}
+        self.assertEqual(code, 0, out)  # warnings: nothing breaks without them
+        findings = json.loads(out)["findings"]
+        self.assertEqual({f["level"] for f in findings}, {"warning"})
+        found = {(f["where"], f["message"]): f["hint"] for f in findings}
         self.assertEqual(found, {
-            ("border.width", "missing: a design system needs the border width (spec/contents.md)"):
+            ("border.width", "missing: a design system should have the border width (spec/contents.md)"):
                 "add the token border.width to the set semantic",
-            ("info.*", "missing: a design system needs the colour of the intent info, at least one "
-                       "token under info (spec/contents.md)"):
+            ("info.*", "missing: a design system should have the colour of the intent info, at least "
+                       "one token under info (spec/contents.md)"):
                 "add a token such as info.text to the set semantic",
             ("radius.control", "has no $description (spec/contents.md)"):
                 "add a $description to radius.control in the set semantic: what it is for",
@@ -1266,13 +1338,28 @@ class Pipeline(unittest.TestCase):
         modeless = {"modifiers": {}, "permutations": [{"input": {}, "tokens": {}}]}
         problems = ds.required_problems(modeless)
         self.assertEqual(len(problems), len(ds.REQUIRED) + 1)
-        self.assertIn("resolver: no modifier: a design system needs at least one mode context",
+        self.assertIn("resolver: no modifier: a design system should have at least one mode context",
                       problems[-1])
         # spec/contents.md lists exactly the names the check requires.
         contents = (ROOT / "spec" / "contents.md").read_text()
         table = contents.split("## What the check verifies", 1)[1].split("\n## ", 1)[0]
         listed = re.findall(r"`([a-z-]+(?:\.[a-z-]+|\.\*)+)`", table)
         self.assertEqual(sorted(set(listed)), sorted(name for name, _, _ in ds.REQUIRED))
+
+    def test_a_web_design_system_keeps_its_focus_and_base_colours(self):
+        ds_dir = self.copy()
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["focus"].pop("width"))
+        code, out, _ = run("check", ds_dir, "--json")
+        self.assertEqual(code, 1, out)
+        errors = [f for f in json.loads(out)["findings"] if f["level"] == "error"]
+        self.assertEqual([(f["where"], f["message"]) for f in errors], [
+            ("focus.width", "missing: a design system with the css output needs the focus width, "
+                            "or products lose it (spec/contents.md)")])
+        # Without a web output it is advice, like the other core contents.
+        edit(ds_dir / ds.CONFIG, lambda c: c.update(outputs=[o for o in c["outputs"] if o != "css"]))
+        code, out, _ = run("check", ds_dir, "--json")
+        self.assertEqual(code, 0, out)
+        self.assertIn(("focus.width", "warning"), [(f["where"], f["level"]) for f in json.loads(out)["findings"]])
 
     def test_a_contrast_pair_may_have_an_own_minimum(self):
         grey = srgb("#767676")  # 4.54 : 1 on white
@@ -1314,11 +1401,12 @@ class Pipeline(unittest.TestCase):
         names.write_text(json.dumps({"radius.panel": "radius.overlay",
                                      "--card-radius": "radius.overlay"}))
         out = ds_dir / "next"
-        # A first migration: no previous release, the map alone needs migration notes.
+        # A first migration: no previous release, the map alone asks for migration notes (a
+        # warning).
         code, data, _ = run("build", ds_dir, "--out", out, "--since", names, "--json")
-        self.assertEqual(code, 1)
-        self.assertEqual([f["message"] for f in json.loads(data)["findings"]],
-                         ["the entry of 1.0.0 has no migration notes, which the name map needs"])
+        self.assertEqual(code, 0, data)
+        self.assertEqual([(f["level"], f["message"]) for f in json.loads(data)["findings"]],
+                         [("warning", "the entry of 1.0.0 has no migration notes for the name map")])
         changelog = ds_dir / "CHANGELOG.md"
         changelog.write_text(changelog.read_text() + "\n### Migration\n\n"
                              "- `radius.panel` → `radius.overlay`.\n- `--card-radius`: see above.\n")
@@ -1331,6 +1419,19 @@ class Pipeline(unittest.TestCase):
             "(radius.overlay)."))
         code, _, err = run("build", ds_dir, "--out", out, "--since", names)
         self.assertEqual(code, 0, err)
+        self.assertNotIn("warning:", err)
+        # A name with no token any more maps to null; the section Migration names it with why.
+        names.write_text(json.dumps({"radius.panel": "radius.overlay", "--card-radius": "radius.overlay",
+                                     "--status-open": None}))
+        code, data, _ = run("build", ds_dir, "--out", out, "--since", names, "--json")
+        self.assertEqual(code, 0, data)
+        self.assertEqual([f["message"] for f in json.loads(data)["findings"]],
+                         ["the section Migration of 1.0.0 does not name --status-open"])
+        changelog.write_text(changelog.read_text() + "- `--status-open`: moved to the product.\n")
+        code, _, err = run("build", ds_dir, "--out", out, "--since", names)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("warning:", err)
+        names.write_text(json.dumps({"radius.panel": "radius.overlay", "--card-radius": "radius.overlay"}))
         # With the previous release: renamed, not removed, but still only in a major version.
         code, data, _ = run("build", ds_dir, "--out", out, "--since", self.dist, "--since", names,
                             "--json")

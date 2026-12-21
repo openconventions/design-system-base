@@ -13,9 +13,21 @@
       ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
+    let
+      # The pinned Terrazzo of ds.py (package-lock.json), built without `npm ci` and offline
+      terrazzo = pkgs: import ./nix/terrazzo.nix { inherit pkgs; };
+    in
     {
+      packages = forAll (pkgs: {
+        terrazzo = terrazzo pkgs;
+      });
+      checks = forAll (pkgs: {
+        terrazzo = terrazzo pkgs;
+      });
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
+          # ds.py takes Terrazzo from here; scripts/check links it as node_modules for the tests
+          DS_NODE_MODULES = "${terrazzo pkgs}/node_modules";
           packages = [
             pkgs.git
             pkgs.gh

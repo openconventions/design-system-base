@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks of this repository beyond the shared gate: the specification's examples against their
 # schemas (offline), every TOML and JSON file parses, Nix formatting, the tests of the pipeline
-# and the freshness of dist/. Needs network only once, to install the pinned Terrazzo packages.
+# and the freshness of dist/. Needs network only once, to build or install the pinned Terrazzo.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 export PYTHONDONTWRITEBYTECODE=1
@@ -26,9 +26,14 @@ if ! diff -r external/common/schemas/v1 external/brand-base/schemas/common/v1; t
 fi
 
 python3 scripts/validate_examples.py
-nixfmt --check flake.nix
+nixfmt --check flake.nix nix/*.nix
 
-if [ ! -f node_modules/@terrazzo/cli/package.json ]; then
+# The dev shell builds the pinned Terrazzo with Nix (DS_NODE_MODULES); without it, npm installs it
+# once, the only step that needs network.
+# A link left by an earlier dev shell, also a dangling one, is replaced; a folder from npm stays.
+if [ -n "${DS_NODE_MODULES:-}" ] && { [ -L node_modules ] || [ ! -e node_modules ]; }; then
+  ln -sfn "$DS_NODE_MODULES" node_modules
+elif [ ! -f node_modules/@terrazzo/cli/package.json ]; then
   npm ci --ignore-scripts --no-audit --no-fund
 fi
 python3 -m unittest discover -s tests -q

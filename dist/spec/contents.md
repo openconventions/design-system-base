@@ -2,16 +2,21 @@
 
 | Level | Content |
 | --- | --- |
-| Required (MUST) | Source in the DTCG format with descriptions; tiers `primitive` and `semantic`, products read only `semantic`; colour roles for surface, content, border, action, brand, the intents `info`, `success`, `warning` and `danger`, and focus, with an `on-` pair for every role used as a fill, and contrast rules; type with families, a role scale, weights and line heights; spacing and sizes including a minimum target size; radii and border widths; focus with colour, width and offset; motion with durations, easings and a rule for reduced motion; at least one mode context; versioning with `$deprecated`; accessibility guidance |
+| Required (MUST) | Source in the DTCG format; tiers `primitive` and `semantic`, products read only `semantic`; an `on-` pair with a contrast rule for every role used as a fill; versioning with `$deprecated` |
+| Core (SHOULD; the check warns) | Descriptions on every semantic token; colour roles for surface, content, border, action, brand, the intents `info`, `success`, `warning` and `danger`, and focus; type with families, a role scale, weights and line heights; spacing and sizes including a minimum target size; radii and border widths; focus with colour, width and offset; motion with durations, easings and a rule for reduced motion; at least one mode context; accessibility guidance |
 | Recommended (SHOULD) | Light and dark (required for native apps); high contrast and colour-vision variants; a sparse `component` tier (tokens of UI components); elevation, opacity and layers; breakpoints and layout grid for screen products; icon rules including mirroring for right-to-left; content guidelines; a contribution process; generated platform outputs |
 | Optional (MAY) | Density as a mode; several brands; dynamic colour; data-visualisation palettes; syntax and skeleton colours; a library of UI components; illustration; print values through `$extensions` |
 
 ## What the check verifies
 
-The check gate MUST report every required content that the tokens and the resolver can show and
-that is missing, each as an error with a hint; a group means at least one semantic token in it:
+The check gate SHOULD warn about every core content that the tokens and the resolver can show and
+that is missing, each with a hint; a group means at least one semantic token in it. A design
+system that starts small, or a product that needs only colours, builds without them. A design
+system with a web output (`css/tokens.css`) MUST have `surface.default`, `content.default`,
+`border.focus` and `focus.width`, and the check fails without them: a product that draws its focus
+ring and its page from these variables would lose them silently (WCAG 2.2, 2.4.7 Focus Visible):
 
-| Required content | Tokens or resolver |
+| Core content | Tokens or resolver |
 | --- | --- |
 | Colour roles | `surface.default`, `content.default`, `border.default`, the groups `action.*` and `brand.*` |
 | Intents | the groups `info.*`, `success.*`, `warning.*` and `danger.*` |

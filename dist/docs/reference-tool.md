@@ -5,8 +5,9 @@ release of design-system-base. This document describes how it behaves. What a de
 release and a conforming tool must do is in the [specification](../spec/README.md); another
 implementation may differ wherever this document goes beyond it.
 
-It needs Python 3.11 or later with `jsonschema` 4.18 or later, and Node.js 20.12 or later with npm
-for Terrazzo, which the base pins in `package.json` and `package-lock.json`. Findings, `--json` and
+It needs Python 3.11 or later with `jsonschema` 4.18 or later, and Node.js 20.12 or later for
+Terrazzo, which the base pins in `package.json` and `package-lock.json`, with npm to install it or
+Nix to build it. Findings, `--json` and
 the exit codes follow the [tooling contract](../spec/common/tooling.md) of common. The
 findings model and its output, the WCAG contrast ratio (the same as `brand.py` computes),
 `REUSE.toml`, SemVer and the comparison of a rebuild come from `oc_tools.py` of common, which ships
@@ -31,6 +32,47 @@ indented `hint:`), or with `--json` as one JSON object; the release ships the fi
 platform; `ds.py` finds `npm` and `node` on `PATH` (also `npm.cmd` on Windows) and passes file URLs
 to Terrazzo.
 
+## Terrazzo
+
+`ds.py` takes the pinned Terrazzo from the first of these places that has one, and refuses one
+whose Terrazzo packages have other versions than the pinned ones:
+
+1. the `node_modules` folder that the environment variable `DS_NODE_MODULES` names;
+2. `node_modules/` next to the base, in its own repository;
+3. `.ds-tools/node_modules/` of the design system, as `install` writes it.
+
+### With Nix
+
+`nix/terrazzo.nix` of the release builds the pinned packages from `package-lock.json` with
+`importNpmLock.buildNodeModules` of nixpkgs: every package is a fixed-output download checked
+against the hash in the lock file, so the build needs no `npm ci` and, once in the store, no
+network. A separate design system that vendors the base into `external/design-system-base/` gives
+its dev shell and `nix flake check` the same Terrazzo:
+
+```nix
+let
+  terrazzo = import ./external/design-system-base/nix/terrazzo.nix { inherit pkgs; };
+  python = pkgs.python3.withPackages (ps: [ ps.jsonschema ]);
+in
+{
+  devShells.default = pkgs.mkShell {
+    packages = [ python pkgs.nodejs ];
+    DS_NODE_MODULES = "${terrazzo}/node_modules";
+  };
+  checks.design-system = pkgs.runCommand "design-system-check" {
+    nativeBuildInputs = [ python pkgs.nodejs ];
+    DS_NODE_MODULES = "${terrazzo}/node_modules";
+  } ''
+    cp -r ${./.} src && chmod -R u+w src && cd src
+    python3 -B external/design-system-base/tools/ds.py check .
+    python3 -B external/design-system-base/tools/ds.py build . --check
+    touch $out
+  '';
+}
+```
+
+The dev shell of design-system-base sets `DS_NODE_MODULES` the same way.
+
 ## install
 
 `install` copies `package.json` and `package-lock.json` of the base into `.ds-tools/` of the design
@@ -47,7 +89,7 @@ brand release (`--brand`, by default `external/brand/`, or `../dist/brand/` with
 `check` and `build` pass at once: the configuration, `VERSION` 0.1.0, a resolver with the sets
 `brand`, `primitive` and `semantic` and the modifier `colorScheme` (`dark` only if the brand has a
 dark context), semantic tokens in `.tokens.json` files
-with the [required contents](../spec/contents.md#what-the-check-verifies) and their contrast pairs
+with the [core contents](../spec/contents.md#what-the-check-verifies) and their contrast pairs
 (the colours read from the brand's roles, starter values for the rest, and starter colours of the
 intents computed to reach 4.5 : 1 on the brand's backgrounds, each marked for the organisation to
 change), `CHANGELOG.md` with an entry for `VERSION`, `extensions.md`, the licence texts in
@@ -66,7 +108,12 @@ the missing files only.
 
 - `build --check` rebuilds in a temporary folder and fails if that folder differs.
 - `build --since` compares with a previous release, a name map of a first migration or both
-  ([versions](../spec/checks.md#versions)).
+  ([versions](../spec/checks.md#versions)). A name mapped to `null` has no token any more; a
+  missing line in the section Migration is a warning.
+- `out` in `design-system.json` sets the folder that `build` writes to without `--out`, relative to
+  `design-system.json`. A product that ignores `dist/` in Git, as many JavaScript repositories do,
+  either sets `out` (for example `"out": "dist/"`, giving `design/dist/`) or excludes the release
+  from the rule (`!/dist/`, `!/dist/design-system/`).
 - `build` replaces only a missing or empty folder or an earlier release of the same name, and
   never one that is, contains or lies inside the sources, the brand release or the base.
 

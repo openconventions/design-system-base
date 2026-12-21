@@ -297,7 +297,7 @@ class Adoption(unittest.TestCase):
         errors = errors_of(data)
         self.assertTrue(errors)
         self.assertEqual([f for f in errors if not f.get("hint")], [], "every error has a hint")
-        by_where = {f["where"]: f for f in errors}
+        by_where = {f["where"]: f for f in data["findings"]}
         miss = by_where["content.muted on surface.default [colorScheme=light]"]
         self.assertEqual(miss["message"], "2.84 : 1 is below 4.5 : 1 (text)")
         self.assertIn("change content.muted or surface.default in [colorScheme=light]", miss["hint"])
@@ -310,9 +310,9 @@ class Adoption(unittest.TestCase):
         code, _, err = run("check", ds_dir)
         self.assertIn("error: content.muted on surface.default [colorScheme=light]: 2.84 : 1 "
                       "is below 4.5 : 1 (text)\n  hint: change content.muted or surface.default", err)
-        self.assertIn("error: content.x-note: the own name 'x-note' is not listed with a reason in "
+        self.assertIn("warning: content.x-note: the own name 'x-note' is not listed with a reason in "
                       "extensions.md\n  hint: add `- x-note:", err)
-        self.assertTrue(err.endswith("check: 3 problem(s)\n"), err)
+        self.assertTrue(err.endswith("check: 2 problem(s)\n"), err)
 
     def test_configuration_errors_name_the_field(self):
         ds_dir = self.initialised()

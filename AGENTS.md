@@ -8,9 +8,10 @@ design-system vocabulary, modes, outputs and checks that organisations adopt by 
 Tools come from the Nix dev shell (`nix develop` or direnv).
 
 - `scripts/check` – the check gate: licences (REUSE), EditorConfig, Markdown, links and anchors,
-  typos, JSON Schemas, the tests in `tests/` and the freshness of `dist/`. It installs the pinned
-  Terrazzo once (`npm ci --ignore-scripts`, the only step that needs network). Green before every
-  commit.
+  typos, JSON Schemas, the tests in `tests/` and the freshness of `dist/`. The dev shell builds the
+  pinned Terrazzo with Nix (`nix/terrazzo.nix`, `DS_NODE_MODULES`), which the gate links as
+  `node_modules/`; outside it, the gate installs Terrazzo once with `npm ci --ignore-scripts`.
+  Green before every commit.
 - `scripts/build` – rebuilds `dist/`, the release that design systems vendor, with `VERSION`,
   `CHANGELOG.md`, `spec/` and `docs/reference-tool.md`; commit the result.
 - `vendir sync` – vendors the release of common, pinned to its tag in `vendir.yml`, into

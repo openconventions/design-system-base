@@ -44,12 +44,13 @@ An intent combines with emphasis, variant and state, for example `action.default
 `accent`, `primary`, `secondary`, `error` and `critical` mean different things in widely used
 systems (decoration, links, a hover surface, a fill, a text tier). The core does not use them;
 `brand` is the identity colour, `action` the colour of controls, `danger` both an error state and
-a destructive action. The documentation keeps a translation table to other systems.
+a destructive action. [The translation table](../docs/translation.md) maps the names of other
+systems, such as shadcn/ui, Material 3, Tailwind and Radix Colors, to this vocabulary.
 
 ## Own roles
 
 - A design system MAY add roles, scales or modifiers. Their names MUST start with `x-`
-  (`x-loyalty.default`), as own names do in every base, and MUST be listed with a reason in
+  (`x-loyalty.default`), as own names do in every base, and SHOULD be listed with a reason in
   `extensions.md` next to `design-system.json` (see [the list of own names](#the-list-of-own-names)).
 - An own role, variant or state takes the same place as a vocabulary name and works with every
   category and role: `surface.x-glass`, `surface.raised.x-glass`, `surface.raised.x-glass.hover`,
@@ -77,10 +78,10 @@ are free text:
 
 An own name is every segment of a semantic token name that starts with `x-` (a category, role,
 variant, state or scale step; the fill of `content.on-x-loyalty` is `x-loyalty`), every own
-modifier and every own context. The check MUST report an own name that is used but not listed, an
-entry without a reason and a name listed twice, and SHOULD warn about a listed name that is not
-used. One entry covers a name wherever it is used. Colour primitives (`color.…`) are not semantic
-tokens and need no entry.
+modifier and every own context. The check SHOULD warn about an own name that is used but not
+listed, an entry without a reason, a name listed twice and a listed name that is not used; the list
+documents the design system, and nothing breaks without it. One entry covers a name wherever it
+is used. Colour primitives (`color.…`) are not semantic tokens and need no entry.
 
 ## Deprecated names
 

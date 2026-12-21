@@ -13,7 +13,7 @@ live in `dist/<platform>/` and are listed in the manifest.
 | at least one platform output | MUST | One of the outputs below, for the platforms the products use. |
 | `css/tokens.css` | MUST for web products | CSS variables of the semantic tokens with the prefix `--ds-` (configurable), every mode switchable as in [modes](modes.md). |
 | flat values | MUST for platforms without modes (React Native, e-mail, PDF, canvas) | Values per permutation: numbers without units (px, with `rem` at 16 px; ms), absolute line heights, one font family per weight, hex colours with their alpha (`#rrggbbaa` when translucent, also in borders, shadows and gradient stops), easings as Bézier tuples. A platform that needs opaque colours (e-mail) composites translucent ones over `surface.default` itself. The reference tool writes `ts/tokens.ts`. |
-| `json/fonts.json` | MUST if the brand ships font files | Family, weight, style, file, SHA-256, licence and copyright of every shipped font, read from the `fonts` of the brand release's manifest, with the brand's `licence` and `copyright`; the files and their licence texts are copied to the same paths in this release. Fonts the brand may not redistribute have no file and are not listed. |
+| `json/fonts.json` | MUST if the brand ships font files | Family, weight, style, file, SHA-256, licence and copyright of every shipped font (and its `licenceText` where the brand gives one), read from the `fonts` of the brand release's manifest, with the brand's `licence` and `copyright`; the files and their licence texts are copied to the same paths in this release. Fonts the brand may not redistribute have no file and are not listed. |
 | `css/fonts.css` | MUST if the brand ships font files | One `@font-face` rule per shipped font, its `src` relative to the file, so web products link it next to `css/tokens.css` instead of falling back silently. |
 | `brand/RIGHTS.md` | MUST if the brand ships font files | The brand release's `RIGHTS.md`, so the terms of redistribution travel with the copied files. |
 | `LICENSES/`, `REUSE.toml` | MUST | The text of the design system's licence, of the brand's licence (if `brand/RIGHTS.md` is copied) and of every shipped font's licence in `LICENSES/<licence>.txt`, and a [REUSE 3.3][reuse] `REUSE.toml` that gives the release's own files the design system's licence and copyright, each copied font file and its licence text the font's own copyright and licence, and `brand/RIGHTS.md` the brand's, all read from the brand release's manifest, so a vendored release is REUSE-compliant on its own. |
@@ -60,8 +60,12 @@ read variables. Platform differences go through the `platform` modifier, not thr
   `SPDX-FileCopyrightText`, one non-blank line such as `2026 Example Co` or a list of such lines
   for several holders; the copyrights of the brand and of its fonts take the same form, and
   `REUSE.toml` names every holder. Fonts keep the licence the brand gives them.
-- Paths (`brand`, `resolver`) are relative to `design-system.json`; the release version is the
-  semantic version in the `VERSION` file next to it, the only version source of the release.
+- Paths (`brand`, `resolver`, `out`) are relative to `design-system.json`; the release version is
+  the semantic version in the `VERSION` file next to it, the only version source of the release.
+- `out` is the folder the release is built into, by default `dist/` (separate) or the product's
+  `dist/design-system/` (embedded). A product whose `dist/` is ignored build output, as in many
+  JavaScript repositories, sets another folder, such as `"out": "dist/"` for `design/dist/`, and
+  keeps it in Git ([placement](#placement)).
 - `systemSettings` lets own contexts follow a system setting (see [modes](modes.md)).
 - A contrast pair's `kind` sets the ratio (see [checks](checks.md)); `over` names the opaque token a
   translucent background is composited over (default `surface.default`); `minimum` is an own
@@ -104,6 +108,7 @@ A design system is placed in one of two ways:
   reads that built release (`"brand": "../dist/brand/"`, verified against its manifest like a
   vendored one) and is built into the product's `dist/design-system/`. Its licence text lives in
   the product's `LICENSES/`. A brand that several products share stays separate and is vendored,
-  for example in `external/brand/`.
+  for example in `external/brand/`; an embedded design system then reads it there
+  (`"brand": "../external/brand/"`) and keeps `design/VERSION` for itself.
 
 A design system moves from embedded to separate when a second product needs it.

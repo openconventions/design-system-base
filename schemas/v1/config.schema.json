@@ -85,6 +85,12 @@
       "pattern": "\\.resolver\\.json$",
       "description": "Path of the DTCG resolver file, relative to design-system.json."
     },
+    "out": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\\\]*$",
+      "description": "Where build writes the release without --out, relative to design-system.json, e.g. dist/ for design/dist/ of an embedded design system in a product whose dist/ is ignored build output; defaults to dist/ (separate) or the product's dist/design-system/ (embedded)."
+    },
     "contrast": {
       "type": "object",
       "required": [
@@ -146,7 +152,7 @@
     },
     "systemSettings": {
       "type": "object",
-      "description": "Own system settings: per modifier, a media feature per context that follows it, for own modifiers or own contexts (x-…) only (spec/modes.md).",
+      "description": "Own system settings: per modifier, a media feature per context that follows it, for own modifiers, own contexts (x-…) and the contexts of platform, such as (pointer: coarse) for touch (spec/modes.md).",
       "propertyNames": {
         "minLength": 1
       },

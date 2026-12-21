@@ -18,6 +18,8 @@ result-*
 __pycache__/
 *.pyc
 node_modules/
+# scripts/check links the Terrazzo of the dev shell here
+/node_modules
 
 # Worktrees of agents
 .claude/worktrees/

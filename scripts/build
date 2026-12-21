@@ -8,8 +8,8 @@ dist/ holds the pipeline (tools/ with the shared release library and shared code
 the schemas (with the release manifest and findings schemas of common and the manifest schema of
 brand-base), the pinned Terrazzo packages (package.json, package-lock.json), its documentation
 (VERSION, CHANGELOG.md, the specification in spec/ and that of common in spec/common/, and
-docs/reference-tool.md, the documentation of ds.py) and the
-licence texts they use with a REUSE.toml, so a vendored release is REUSE-compliant on its own;
+docs/reference-tool.md, the documentation of ds.py, with docs/translation.md), the Nix derivation
+of the pinned Terrazzo (nix/terrazzo.nix) and the licence texts they use with a REUSE.toml, so a vendored release is REUSE-compliant on its own;
 everything is listed in manifest.json and SHA256SUMS (spec/releases.md of common). An existing
 dist/ is replaced only if it is empty or an earlier release of this base.
 """
@@ -48,6 +48,9 @@ FILES = {
     **{f"spec/common/{p.name}": f"external/common/spec/{p.name}"
        for p in sorted((ROOT / "external/common/spec").glob("*.md"))},
     "docs/reference-tool.md": "docs/reference-tool.md",
+    "docs/translation.md": "docs/translation.md",
+    # The pinned Terrazzo as a Nix derivation, built from package-lock.json next to it.
+    "nix/terrazzo.nix": "nix/terrazzo.nix",
     "LICENSES/Apache-2.0.txt": "LICENSES/Apache-2.0.txt",
     "LICENSES/CC-BY-4.0.txt": "LICENSES/CC-BY-4.0.txt",
 }

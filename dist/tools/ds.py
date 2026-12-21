@@ -64,6 +64,9 @@ EXTENSIONS = "extensions.md"  # own names with a reason, next to design-system.j
 EMBEDDED_DIR = "design"  # the folder of an embedded design system inside its product
 STANDARD = "openconventions/design-system-base"
 DS_TOOLS = ".ds-tools"  # the Terrazzo installation of a design system (`install`), git-ignored
+# A node_modules folder with the pinned Terrazzo built elsewhere, such as by the Nix derivation of
+# nix/terrazzo.nix; it comes before every other place (docs/reference-tool.md).
+NODE_MODULES_ENV = "DS_NODE_MODULES"
 # The release manifest schema of common: in dist/ of this base, else vendored in the repo.
 MANIFEST_SCHEMAS = [
     BASE / "schemas" / "common" / "v1" / "manifest.schema.json",
@@ -77,10 +80,10 @@ BRAND_MANIFEST_SCHEMAS = [
     BASE / "external" / "brand-base" / "schemas" / "v1" / "manifest.schema.json",
 ]
 # The versions of brand-base whose brand releases this release supports, the `standard` of the
-# brand release's manifest: from the first (inclusive) to the second (exclusive). It is one minor
-# version, that of the vendored brand-base whose manifest schema the release ships, so the upper
-# bound is always its next minor version (spec/checks.md).
-BRAND_BASE_VERSIONS = ("0.1.0", "0.2.0")
+# brand release's manifest: from the first (inclusive) to the second (exclusive). They are the minor
+# versions whose manifests the shipped manifest schema of brand-base describes: brand-base 0.2.0
+# only adds optional fields, so its schema reads the manifests of 0.1 as well (spec/checks.md).
+BRAND_BASE_VERSIONS = ("0.1.0", "0.3.0")
 SEMVER = oc_release.SEMVER  # Semantic Versioning without leading zeros, shared by every base; used with fullmatch
 SEGMENT = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 THRESHOLDS = {
@@ -114,7 +117,10 @@ LADDERS = [
     ("size", ["icon-small", "icon-medium", "icon-large"], 1),
 ]
 REM = 16  # px per rem for flat values
-# The required contents of spec/contents.md that the semantic tokens show: a token, or a group
+# Core contents a web product relies on: without them its focus ring or the page's base colours
+# vanish (WCAG 2.4.7), so they are errors when the release has the css output (spec/contents.md).
+WEB_ESSENTIAL = ("surface.default", "content.default", "border.focus", "focus.width")
+# The core contents of spec/contents.md that the semantic tokens show: a token, or a group
 # (`<name>.*`) with at least one token, what the specification asks for and an example name.
 REQUIRED = [
     ("surface.default", "the colour role for surfaces", None),
@@ -319,9 +325,16 @@ def check_modules(modules):
 
 
 def node_modules(ds_dir):
-    """The node_modules with the pinned Terrazzo: next to this base (its own repository), else in
-    <ds-dir>/.ds-tools/ as `install` wrote it. Never searched above the design system."""
-    if (BASE / "node_modules" / "@terrazzo" / "cli" / "package.json").is_file():
+    """The node_modules with the pinned Terrazzo: the folder that DS_NODE_MODULES names, else next
+    to this base (its own repository), else in <ds-dir>/.ds-tools/ as `install` wrote it. Never
+    searched above the design system."""
+    if os.environ.get(NODE_MODULES_ENV):
+        modules = Path(os.environ[NODE_MODULES_ENV])
+        again = (f"build the node_modules of {NODE_MODULES_ENV} again from the package-lock.json of "
+                 "this base (nix/terrazzo.nix), or unset it")
+        if not (modules / "@terrazzo" / "cli" / "package.json").is_file():
+            raise Failure([Finding(NODE_MODULES_ENV, f"{modules} holds no Terrazzo", again)], code=2)
+    elif (BASE / "node_modules" / "@terrazzo" / "cli" / "package.json").is_file():
         modules, again = BASE / "node_modules", f"run `npm ci --ignore-scripts` in {BASE} again"
     else:
         again = f"run `ds.py install {ds_dir}` again"
@@ -589,11 +602,11 @@ def system_setting_problems(config, modifiers, vocabulary):
                 problems.append(problem("no such modifier context in the resolver",
                                       f"add the context {context} to modifier {name} in the "
                                       "resolver, or remove it from systemSettings"))
-            elif not (name.startswith(own) or context.startswith(own)):
-                problems.append(problem(f"only an own modifier or an own context ({own}…) takes "
-                                      "an own system setting", f"remove {name}={context} from "
-                                      "systemSettings: the fixed system settings of spec/modes.md "
-                                      "apply on their own"))
+            elif not (name.startswith(own) or context.startswith(own) or name == "platform"):
+                problems.append(problem(f"only an own modifier, an own context ({own}…) or a "
+                                      "context of platform takes an own system setting",
+                                      f"remove {name}={context} from systemSettings: the fixed "
+                                      "system settings of spec/modes.md apply on their own"))
             elif context == modifiers[name]["default"]:
                 problems.append(problem("the default context needs no system setting",
                                       f"remove {name}={context} from systemSettings"))
@@ -663,13 +676,15 @@ def own_names(ids, modifiers, own):
 
 
 def extension_problems(ds_dir, ids, modifiers, vocabulary):
-    """Every own name used must be listed with a reason in extensions.md (spec/vocabulary.md);
-    a listed name nobody uses is a warning. Returns (problems, warnings)."""
+    """Every own name used should be listed with a reason in extensions.md (spec/vocabulary.md);
+    an own name without one, a broken entry and a listed name nobody uses are warnings. Returns
+    (findings of the list, unused names), both warnings."""
     listed, problems = read_extensions(ds_dir)
+    problems = [Finding(f.where, f.message, f.hint, level="warning") for f in problems]
     used = own_names(ids, modifiers, vocabulary["ownPrefix"])
     problems += [Finding(where, f"the own name {name!r} is not listed with a reason in "
                          f"{EXTENSIONS}", f"add `- {name}: <why the vocabulary does not cover "
-                         f"it>` to {EXTENSIONS}")
+                         f"it>` to {EXTENSIONS}", level="warning")
                  for name, where in sorted(used.items()) if name not in listed]
     warnings = [Finding(EXTENSIONS, f"{name} is listed but not used", f"remove {name} from "
                         f"{EXTENSIONS}, or use it", level="warning")
@@ -707,8 +722,11 @@ def repository_root(ds_dir, config):
 
 
 def default_out(ds_dir, config):
-    """Where `build` writes without --out: dist/ of a separate design system, dist/design-system/
-    of the product of an embedded one (spec/outputs.md)."""
+    """Where `build` writes without --out: `out` of the configuration, relative to it, else dist/
+    of a separate design system and dist/design-system/ of the product of an embedded one
+    (spec/outputs.md)."""
+    if "out" in config:
+        return (ds_dir / config["out"]).resolve()
     if placement(config) == "embedded":
         return ds_dir.parent / "dist" / "design-system"
     return ds_dir / "dist"
@@ -755,7 +773,7 @@ def reuse_toml(config, fonts):
         groups[holders(fonts["brand"]["copyright"]), fonts["brand"]["licence"]] = {"brand/RIGHTS.md"}
     for font in (fonts or {}).get("fonts", []):
         groups.setdefault((holders(font["copyright"]), font["licence"]), set()).update(
-            {font["file"], f"fonts/{font['licence']}.txt"})
+            {font["file"], font_licence_text(font)})
     for (copyright, licence), paths in sorted(groups.items()):
         annotations.append(annotation(sorted(paths), copyright, licence))
     return oc_tools.reuse_toml(annotations, "Licences of this release (REUSE 3.3), written by tools/ds.py.")
@@ -925,9 +943,9 @@ def scale_problems(resolved):
                 if step < 0 or (strict and step == 0):
                     word = "ascend" if direction > 0 else "descend"
                     problems.append(Finding(
-                        f"{a} → {b} [{where}]", f"values must {word} ({va}, {vb})",
+                        f"{a} → {b} [{where}]", f"values should {word} ({va}, {vb})",
                         f"change {a} or {b} so the values {word}"
-                        + (" strictly" if strict else "") + f" in [{where}]"))
+                        + (" strictly" if strict else "") + f" in [{where}]", level="warning"))
     return problems
 
 
@@ -956,6 +974,12 @@ def holders(value):
 FONT_FILE = re.compile(r"fonts/.+\.(woff2|woff|ttf|otf)")
 FONT_STYLES = {"normal", "italic"}  # brand-base identity: `style`
 FONT_WEIGHT = re.compile(r"([1-9]\d{0,3}) ([1-9]\d{0,3})")  # a range of a variable font
+
+
+def font_licence_text(font):
+    """The licence text of a font in the brand release: its licenceText (brand-base 0.2), else
+    fonts/<licence>.txt."""
+    return font.get("licenceText", f"fonts/{font['licence']}.txt")
 
 
 def weight_ok(weight):
@@ -1000,8 +1024,8 @@ def font_problems(manifest):
             continue
         if "sha256" in font and font["sha256"] != files[file]["sha256"]:
             problems.append(f"{where}: the sha256 of {file} differs from the files table")
-        if f"fonts/{font['licence']}.txt" not in files:
-            problems.append(f"{where}: no licence text fonts/{font['licence']}.txt in the release")
+        if font_licence_text(font) not in files:
+            problems.append(f"{where}: no licence text {font_licence_text(font)} in the release")
         if "copyright" not in font:  # its form is the schema's
             problems.append(f"{where}: {font['family']}: a shipped font needs its copyright")
     return problems
@@ -1121,6 +1145,7 @@ def brand_fonts(brand):
             "sha256": manifest["files"][font["file"]]["sha256"],
             "licence": font["licence"],
             "copyright": font["copyright"],
+            **({"licenceText": font["licenceText"]} if "licenceText" in font else {}),
         }
         for font in manifest.get("fonts", [])
         if font.get("redistribute", True) is not False
@@ -1328,30 +1353,38 @@ def fill_problems(resolved, config):
     return problems
 
 
-def required_problems(resolved):
-    """The required contents of spec/contents.md: every required token and group, at least one
-    modifier (a mode context) and a $description on every semantic token."""
+def required_problems(resolved, config=None):
+    """The core contents of spec/contents.md: every core token and group, at least one modifier (a
+    mode context) and a $description on every semantic token. They are warnings, except the tokens
+    of WEB_ESSENTIAL when the release has the css output: a web product's focus ring and base
+    colours vanish without them."""
     ids = {i for p in resolved["permutations"] for i in p["tokens"]}
+    web = "css" in (config or {}).get("outputs", [])
     problems = []
     for name, what, example in REQUIRED:
         group = name.removesuffix(".*") if name.endswith(".*") else None
-        if group is None and name not in ids:
-            problems.append(Finding(name, f"missing: a design system needs {what} "
+        if group is None and name not in ids and web and name in WEB_ESSENTIAL:
+            problems.append(Finding(name, f"missing: a design system with the css output needs "
+                                    f"{what}, or products lose it (spec/contents.md)", f"add the "
+                                    f"token {name} to the set semantic"))
+        elif group is None and name not in ids:
+            problems.append(Finding(name, f"missing: a design system should have {what} "
                                     "(spec/contents.md)", f"add the token {name} to the set "
-                                    "semantic"))
+                                    "semantic", level="warning"))
         elif group is not None and not any(i.split(".")[0] == group for i in ids):
-            problems.append(Finding(name, f"missing: a design system needs {what}, at least one "
-                                    f"token under {group} (spec/contents.md)", f"add a token such "
-                                    f"as {example} to the set semantic"))
+            problems.append(Finding(name, f"missing: a design system should have {what}, at least "
+                                    f"one token under {group} (spec/contents.md)", f"add a token "
+                                    f"such as {example} to the set semantic", level="warning"))
     if not resolved["modifiers"]:
-        problems.append(Finding("resolver", "no modifier: a design system needs at least one mode "
-                                "context (spec/contents.md)", "add the modifier colorScheme with "
-                                "the context light (and dark) to the resolver and its "
-                                "resolutionOrder"))
+        problems.append(Finding("resolver", "no modifier: a design system should have at least "
+                                "one mode context (spec/contents.md)", "add the modifier "
+                                "colorScheme with the context light (and dark) to the resolver "
+                                "and its resolutionOrder", level="warning"))
     described = {i for p in resolved["permutations"] for i, t in p["tokens"].items()
                  if t.get("$description")}
     problems += [Finding(token_id, "has no $description (spec/contents.md)", f"add a "
-                         f"$description to {token_id} in the set semantic: what it is for")
+                         f"$description to {token_id} in the set semantic: what it is for",
+                         level="warning")
                  for token_id in sorted(ids - described)]
     return problems
 
@@ -1398,8 +1431,7 @@ def analyse(ds_dir, workdir):
     problems += system_setting_problems(config, resolved["modifiers"], vocabulary)
     ids = sorted({i for p in resolved["permutations"] for i in p["tokens"]})
     own, warnings = extension_problems(ds_dir, ids, resolved["modifiers"], vocabulary)
-    problems += own
-    for warning in warnings + deprecated_names(ids, vocabulary):
+    for warning in own + warnings + deprecated_names(ids, vocabulary):
         notify(warning)
     for token_id in ids:
         problems += name_problems(token_id, vocabulary)
@@ -1417,8 +1449,12 @@ def analyse(ds_dir, workdir):
                      for name, same in seen.items() if len(same) > 1]
     problems += colour_problems(resolved)
     report, misses = contrast(resolved, config)
-    problems += misses + fill_problems(resolved, config) + scale_problems(resolved)
-    problems += required_problems(resolved)
+    problems += misses + fill_problems(resolved, config)
+    for finding in scale_problems(resolved) + required_problems(resolved, config):
+        if finding.level == "error":
+            problems.append(finding)
+        else:
+            notify(finding)
     if problems:
         raise Failure(problems)
     return config, version, resolved, report, fonts, brand
@@ -1788,10 +1824,11 @@ def read_names(path):
     except (OSError, ValueError) as error:
         raise Usage(f"--since {path}: no name map ({error})")
     if not (isinstance(names, dict) and names and all(
-            isinstance(new, str) and new and re.fullmatch(r"\S+", old)
+            (new is None or isinstance(new, str) and new) and re.fullmatch(r"\S+", old)
             for old, new in names.items())):
         raise Usage(f"--since {path}: a name map is a JSON object of old names (a token or a CSS "
-                    "variable such as --brand-blue, without spaces) and the new tokens they became")
+                    "variable such as --brand-blue, without spaces) and the new tokens they became, "
+                    "or null for a name that has no token any more")
     return names
 
 
@@ -1824,8 +1861,9 @@ def since_problems(previous, names, fresh, ds_dir):
     names = names or {}
     after, new = released_tokens(fresh)
     problems = [Finding(f"--since: {old}", f"is mapped to {token}, which this release does not "
-                        "have", f"map {old} to a token of this release in the name map")
-                for old, token in sorted(names.items()) if token not in after]
+                        "have", f"map {old} to a token of this release in the name map, or to null "
+                        "if it has none any more")
+                for old, token in sorted(names.items()) if token is not None and token not in after]
     major = False
     if previous is not None:
         try:
@@ -1861,18 +1899,19 @@ def since_problems(previous, names, fresh, ds_dir):
                                     f"Migration to the entry of {new} in {CHANGELOG}: what "
                                     "products change"))
         elif names:
-            problems.append(Finding(CHANGELOG, f"the entry of {new} has no migration notes, which "
-                                    "the name map needs", f"add a section ### Migration to the "
-                                    f"entry of {new} in {CHANGELOG} with one line per old name "
-                                    "and its new token"))
+            notify(Finding(CHANGELOG, f"the entry of {new} has no migration notes for the name map",
+                           f"add a section ### Migration to the entry of {new} in {CHANGELOG} "
+                           "with one line per old name and its new token", level="warning"))
         return problems
     end = next((n for n in range(start + 1, len(entry)) if entry[n].startswith("#")), len(entry))
     section = entry[start + 1 : end]
-    problems += [Finding(CHANGELOG, f"the section Migration of {new} does not name {old} with "
-                         f"{token} on one line", f"add a line such as `- {old} → {token}` "
-                         f"to the section Migration of {new} in {CHANGELOG}")
-                 for old, token in sorted(names.items())
-                 if not any(mentions(line, old) and mentions(line, token) for line in section)]
+    for old, token in sorted(names.items()):
+        if any(mentions(line, old) and (token is None or mentions(line, token)) for line in section):
+            continue
+        line = f"`- {old} → {token}`" if token else f"`- {old}: no token any more, <why>`"
+        notify(Finding(CHANGELOG, f"the section Migration of {new} does not name {old}"
+                       + (f" with {token} on one line" if token else ""), f"add a line such as "
+                       f"{line} to the section Migration of {new} in {CHANGELOG}", level="warning"))
     return problems
 
 
@@ -1894,7 +1933,7 @@ def build_dist(ds_dir, dist, workdir):
     if fonts:  # the shipped font files and licence texts, at their paths in the brand release
         write(dist / "json" / "fonts.json", dumps(fonts))
         write(dist / "css" / "fonts.css", "\n".join(font_faces(fonts, "../")) + "\n")
-        files = {f["file"] for f in fonts["fonts"]} | {f"fonts/{f['licence']}.txt" for f in fonts["fonts"]}
+        files = {f["file"] for f in fonts["fonts"]} | {font_licence_text(f) for f in fonts["fonts"]}
         for file in sorted(files):
             (dist / file).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(brand["dir"] / file, dist / file)
@@ -1906,7 +1945,7 @@ def build_dist(ds_dir, dist, workdir):
         licence = fonts["brand"]["licence"]
         licences.setdefault(licence, brand["dir"] / "LICENSES" / f"{licence}.txt")
     for font in (fonts or {}).get("fonts", []):
-        licences.setdefault(font["licence"], brand["dir"] / "fonts" / f"{font['licence']}.txt")
+        licences.setdefault(font["licence"], brand["dir"] / font_licence_text(font))
     for licence, text in sorted(licences.items()):
         (dist / "LICENSES").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(text, dist / "LICENSES" / f"{licence}.txt")
@@ -2009,7 +2048,7 @@ INIT_PAIRS = [
 INIT_HUES = {"info": 210, "success": 140, "warning": 30, "danger": 0}  # of the starter colours
 STARTER = "Starter value of ds.py init; change it to the organisation's"
 dim = lambda value, unit="px": {"value": value, "unit": unit}
-# The other required contents of spec/contents.md, as starter values (font.body comes from the
+# The other core contents of spec/contents.md, as starter values (font.body comes from the
 # brand's fonts).
 INIT_STARTERS = {
     "space": {"$type": "dimension", **{str(n): {"$value": dim(4 * n), "$description":
@@ -2186,7 +2225,7 @@ def init_changelog(ds_dir):
         f"## [{version}]\n\n"
         "### Added\n\n"
         "- The design system: semantic colour tokens read from the roles of the brand release,\n"
-        "  and starter values for the other required contents (spec/contents.md of\n"
+        "  and starter values for the other core contents (spec/contents.md of\n"
         "  design-system-base).\n")
 
 

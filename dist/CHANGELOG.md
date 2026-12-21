@@ -6,6 +6,42 @@ All notable changes to this repository are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+Less ceremony: core contents are warnings except what a CSS product needs for focus and contrast;
+Terrazzo as a Nix package, a configurable output folder and a translation table.
+
+### Added
+
+- `nix/terrazzo.nix`: the pinned Terrazzo as a Nix derivation (`importNpmLock.buildNodeModules`
+  of nixpkgs, without install scripts), shipped with the release. `ds.py` takes Terrazzo from
+  `DS_NODE_MODULES` first, so `ds.py check` and `build --check` run offline, also in `nix flake
+  check` of a separate design system; the dev shell of this base uses it instead of `npm ci`.
+- `out` in `design-system.json`: the folder `build` writes to without `--out`, for a product whose
+  `dist/` is ignored build output.
+- A context of the reserved modifier `platform` may follow a system setting, such as `touch` with
+  `(pointer: coarse)`.
+- A name map of `build --since` may map an old name to `null` when it has no token any more, such
+  as a value that moved into a product.
+- `docs/translation.md`: shadcn/ui, Material 3, Tailwind CSS and Radix Colors next to vocabulary
+  v1, with what `selected` means; shipped with the release.
+- `spec/products.md`: the brand's `focus-on-brand`, focus rings with an offset, a recipe for
+  Tailwind CSS v4 (`@theme inline`), a drift test, and `data-theme` next to class-based themes.
+- A font's own licence text (`licenceText` of brand-base 0.2.0) is copied and listed.
+
+### Changed
+
+- Brand releases built with brand-base `>=0.1.0 <0.3.0` are supported: brand-base 0.2.0 adds only
+  optional fields, so its manifest schema reads the manifests of 0.1 too. Dropping a minor version
+  of brand-base stays a breaking change; supporting one whose schema reads the earlier manifests is
+  a minor one.
+- Less ceremony (decision 0032 of the project handbook): the contents that `spec/contents.md`
+  required beyond the DTCG source, the tiers, the `on-` pairs and `$deprecated` are core contents
+  that the check warns about, except `surface.default`, `content.default`, `border.focus` and
+  `focus.width` with the `css` output, which products need for their page and focus ring; a missing
+  `$description`, an own name missing in `extensions.md`, a scale out of order and a missing line in
+  the section Migration for the name map are warnings instead of errors.
+
 ## [0.1.1] - 2026-12-21
 
 Ships common 0.2.0 and checks brand releases against brand-base 0.1.1.
@@ -29,6 +65,7 @@ Ships common 0.2.0 and checks brand releases against brand-base 0.1.1.
 - `tools/ds.py`, the reference tool on the pinned Terrazzo: `init`, `install`, `check` and `build`;
   documented in `docs/reference-tool.md`.
 
-[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/openconventions/design-system-base/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/openconventions/design-system-base/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/openconventions/design-system-base/releases/tag/v0.1.0
