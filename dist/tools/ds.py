@@ -82,7 +82,7 @@ BRAND_MANIFEST_SCHEMAS = [
 ]
 # The minor version of brand-base whose manifest schema this release ships. A brand built with a newer one
 # is a warning, with a newer major version an error (spec/checks.md).
-BRAND_BASE_KNOWN = (0, 4)
+BRAND_BASE_KNOWN = (0, 5)
 SEMVER = oc_release.SEMVER  # Semantic Versioning without leading zeros, shared by every base; used with fullmatch
 SEGMENT = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 THRESHOLDS = {

@@ -1,13 +1,13 @@
 {
   "name": "openconventions/design-system-base",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "executable": [
     "tools/ds.py"
   ],
   "files": {
     "CHANGELOG.md": {
-      "sha256": "4524ffbab38cafb5049209008e4414495d480b662d601b1f7182049d996987a5",
-      "bytes": 9909
+      "sha256": "44cc39132006eaa7ece955cbded9a519a29ea36aa0e73f44937e49f7a86dff07",
+      "bytes": 10179
     },
     "LICENSES/Apache-2.0.txt": {
       "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
@@ -22,7 +22,7 @@
       "bytes": 388
     },
     "VERSION": {
-      "sha256": "a0ad50640139a524f86591157145bf1d4674ea9c065bfea21558f0f7b04430c8",
+      "sha256": "97a5d6e540a6120d09c39ddb667e0e8e2bac7fcc2ffef813b82e08fd60365bce",
       "bytes": 6
     },
     "docs/quick-start.md": {
@@ -70,8 +70,8 @@
       "bytes": 4993
     },
     "spec/checks.md": {
-      "sha256": "45db901444ae3665188154be7aa43293da042616e83a8ca190b91f9e4640da44",
-      "bytes": 6533
+      "sha256": "7b4bae38e294d241c957e1fddaa6452b3b636802c4dc760b4437f0f88f2c0d96",
+      "bytes": 6608
     },
     "spec/common/README.md": {
       "sha256": "5e3bc5ab41be21e6389de9822a2118b34ce22b06ddf3192f11c1fa847a46304b",
@@ -114,7 +114,7 @@
       "bytes": 6444
     },
     "tools/ds.py": {
-      "sha256": "3cb7934fb113d98ce7522d5ff1a2a06e6319426ee35ccf46b0fb741a7128201c",
+      "sha256": "301d9c654411d362b0e1dee20f1909d759755a7fa83723dc92bf99d53b4f7251",
       "bytes": 139590
     },
     "tools/oc_publish.py": {

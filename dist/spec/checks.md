@@ -41,8 +41,10 @@ A design system's check gate MUST verify:
 - that scales are consistent, as warnings: `space.<n>` strictly ascending with `n`; durations
   `instant`, `fast`, `base`, `slow` and sizes `control-small` … `control-large`, `icon-small` …
   `icon-large` not decreasing; the type ladder `display`, `title-1` … `title-3`, `body`,
-  `body-small` not increasing in font size;
-- that a rebuild of the same tag produces byte-identical outputs.
+  `body-small` not increasing in font size.
+
+Building the same tag again with the pinned tools SHOULD give the same files, so that anyone can see
+that a release comes from its sources.
 
 Products SHOULD use a lint for raw colour and length values outside the design system and, while
 they still keep copies, a drift test against the released JSON.
@@ -54,7 +56,7 @@ what the manifest schema of brand-base asks for, which includes the release mani
 release of design-system-base ships that schema in `schemas/brand-base/v1/manifest.schema.json`, so
 the check needs no network. A brand is not refused because it is newer: the check ignores
 fields it does not know, warns about a brand built with a newer brand-base than the one whose schema
-it ships (0.4) and refuses only one built with a newer major version
+it ships (0.5) and refuses only one built with a newer major version
 ([releases][releases-contract]).
 
 [releases-contract]: common/releases.md#the-dist-contract
