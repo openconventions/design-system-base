@@ -33,7 +33,10 @@
             pkgs.gh
             # Vendoring the release of common (vendir sync)
             pkgs.vendir
-            (pkgs.python3.withPackages (ps: [ ps.jsonschema ]))
+            (pkgs.python3.withPackages (ps: [
+              ps.jsonschema
+              ps.pyyaml
+            ]))
             # Token conversion (Terrazzo, pinned in package-lock.json)
             pkgs.nodejs
             # The check gate (scripts/check)
