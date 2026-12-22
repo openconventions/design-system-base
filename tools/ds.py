@@ -1486,40 +1486,59 @@ def selector(input, system, names):
     return "".join(parts) + unset
 
 
+def css_groups(resolved):
+    """The varying tokens by the modifiers that change them, {(modifier, ...): [token, ...]}: a
+    duration that only `motion` changes needs no rule for the other modifiers. When no token depends
+    on `colorScheme`, it joins the first group, because the rules of a group with it set the CSS
+    `color-scheme`, and Terrazzo writes no rule without tokens."""
+    names, groups = list(resolved["modifiers"]), {}
+    values = {tuple(p["input"][n] for n in names): p["tokens"] for p in resolved["permutations"]}
+    for token_id in sorted(next(iter(values.values()))):
+        changing = tuple(
+            name for at, name in enumerate(names)
+            if any(values[key].get(token_id) != values[key[:at] + (context,) + key[at + 1:]].get(token_id)
+                   for key in values for context in resolved["modifiers"][name]["contexts"]))
+        if changing:
+            groups.setdefault(changing, []).append(token_id)
+    if groups and "colorScheme" in names and not any("colorScheme" in group for group in groups):
+        first = next(iter(groups))
+        joined = tuple(name for name in names if name == "colorScheme" or name in first)
+        groups = {joined if group == first else group: ids for group, ids in groups.items()}
+    return groups
+
+
 def css_entries(resolved, media=MEDIA):
-    """The rules of tokens.css in cascade order: the default permutation on :root, then every
-    permutation per source of its contexts (attribute or system setting, `media` per modifier
-    and context), fewest media first."""
-    modifiers, permutations = resolved["modifiers"], resolved["permutations"]
-    names = list(modifiers)
-    default = {n: m["default"] for n, m in modifiers.items()}
-    first = next(p for p in permutations if p["input"] == default)
-    varying = sorted(
-        i for i in first["tokens"]
-        if any(p["tokens"].get(i) != first["tokens"][i] for p in permutations)
-    )
+    """The rules of tokens.css in cascade order: the default permutation on :root, then for every
+    group of tokens that the same modifiers change (css_groups) each permutation of these modifiers
+    per source of its contexts (attribute or system setting, `media` per modifier and context),
+    fewest media first."""
+    default = {n: m["default"] for n, m in resolved["modifiers"].items()}
+    varying = css_groups(resolved)
     scheme = lambda input: input.get("colorScheme") if input.get("colorScheme") in SCHEMES else None
     entries = [{
         "input": default, "include": None, "label": f"default: {label(default)}",
         "media": [], "selectors": [":root"], "comments": True,
         "scheme": scheme(default),
     }]
-    groups = {}
-    for index, permutation in enumerate(permutations):
-        input = permutation["input"]
-        for size in range(len(names) + 1):
-            for system in itertools.combinations(names, size):
-                if any(input[n] != default[n] and (n, input[n]) not in media for n in system):
-                    continue
-                queries = tuple(media[n, input[n]] for n in system if input[n] != default[n])
-                if size == len(names) and not queries:
-                    continue  # the :root rule
-                groups.setdefault((index, queries), []).append(selector(input, system, names))
-    for (index, queries), selectors in sorted(groups.items(), key=lambda g: (len(g[0][1]), g[0][0])):
-        input = permutations[index]["input"]
+    rules = {}
+    for at, names in enumerate(varying):
+        for contexts in itertools.product(*(resolved["modifiers"][n]["contexts"] for n in names)):
+            input = dict(zip(names, contexts))
+            for size in range(len(names) + 1):
+                for system in itertools.combinations(names, size):
+                    if any(input[n] != default[n] and (n, input[n]) not in media for n in system):
+                        continue
+                    queries = tuple(media[n, input[n]] for n in system if input[n] != default[n])
+                    if size == len(names) and not queries:
+                        continue  # the :root rule
+                    rules.setdefault((at, names, contexts, queries), []).append(
+                        selector(input, system, names))
+    for (_, names, contexts, queries), selectors in sorted(
+            rules.items(), key=lambda rule: (len(rule[0][3]), rule[0][0])):
+        input = dict(zip(names, contexts))
         entries.append({
-            "input": input, "include": varying, "label": label(input), "media": list(queries),
-            "selectors": selectors, "comments": False,
+            "input": {**default, **input}, "include": varying[names], "label": label(input),
+            "media": list(queries), "selectors": selectors, "comments": False,
             "scheme": scheme(input),
         })
     return entries, varying
@@ -1533,10 +1552,16 @@ def build_css(ds_dir, config, resolved, modules, workdir):
     for e in entries:
         if e["include"] is not None:
             e["include"] = [i for i in e["include"] if i in ids]
+    entries = [e for e in entries if e["include"] is None or e["include"]]
     prefix = config.get("prefix", {}).get("css", "ds")
-    deprecated = {f"--{prefix}-{i.replace('.', '-')}": f"Deprecated: {note}" if note else "Deprecated."
-                  for i, note in deprecations(resolved).items() if i in ids}
-    data = {"prefix": prefix, "ids": ids, "entries": entries, "deprecated": deprecated}
+    deprecated = {i: f"Deprecated: {note}" if note else "Deprecated."
+                  for i, note in deprecations(resolved).items()}
+    default = next(p for p in resolved["permutations"] if p["input"] == entries[0]["input"])
+    described = {i: " ".join(str(token.get("$description", "")).split()).replace("*/", "* /")
+                 for i, token in default["tokens"].items()}
+    comments = {f"--{prefix}-{i.replace('.', '-')}": [
+        note for note in (described.get(i), deprecated.get(i)) if note] for i in ids}
+    data = {"prefix": prefix, "ids": ids, "entries": entries, "comments": comments}
     imports = [
         ("css", entry(modules, "@terrazzo/plugin-css")),
         ("{ transformCSSValue }", entry(modules, "@terrazzo/token-tools", "./css")),
@@ -2188,7 +2213,9 @@ def starter_tokens(manifest):
     contents, the family of font.body from the brand's fonts."""
     font = next((f for f in manifest.get("fonts", []) if f.get("redistribute", True) is not False),
                 None)
-    fallback = [f.strip() for f in str((font or {}).get("fallback", "")).split(",") if f.strip()]
+    # A CSS list of families; a token holds the names, and the outputs quote them again.
+    fallback = [f.strip().strip("\"'") for f in re.findall(
+        r"""\s*(?:"[^"]*"|'[^']*'|[^,\s][^,]*)""", str((font or {}).get("fallback", "")))]
     family = [font["family"]] + (fallback or ["system-ui", "sans-serif"]) if font else [
         "system-ui", "sans-serif"]
     tokens = json.loads(json.dumps(INIT_STARTERS))
@@ -2336,8 +2363,7 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
         ds_dir / CONFIG: dumps(config),
         ds_dir / "VERSION": "0.1.0\n",
         ds_dir / CHANGELOG: init_changelog(ds_dir),
-        repository / ".gitattributes": "# Line endings stay LF on every platform, so builds are byte-identical.\n"
-                                       "* text=auto eol=lf\n",
+        repository / ".gitattributes": oc_tools.GITATTRIBUTES,
         resolver: dumps(resolver_data),
         primitive: dumps({"$description": "Own primitives of the design system, such as a gray "
                                           "scale under color.gray; the brand's colours come from "

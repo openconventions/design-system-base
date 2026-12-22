@@ -94,7 +94,8 @@ with the [core contents](../spec/contents.md#what-the-check-verifies) and their 
 intents computed to reach 4.5 : 1 on the brand's backgrounds, each marked for the organisation to
 change), `CHANGELOG.md` with an entry for `VERSION`, `extensions.md`, the licence texts in
 `LICENSES/` (a placeholder for a text it does not ship, which `check` warns about), `REUSE.toml`,
-`.gitignore`, `.gitattributes` (`* text=auto eol=lf`) and a section "Commands" in `AGENTS.md`
+`.gitignore`, `.gitattributes` (LF line endings, releases and licence texts as they are) and a
+section "Commands" in `AGENTS.md`
 (written, or appended to one without it). It never replaces a file and refuses a folder that holds
 more than `external/` (and, embedded, `brand/`, `VERSION` and `CHANGELOG.md`) unless `--force` adds
 the missing files only.
@@ -120,8 +121,14 @@ the missing files only.
 ## CSS
 
 `ds.py` writes the rules of `css/tokens.css` with `:where()`, so they carry no specificity and a
-product's own `:root` overrides win. Its selectors resolve the nearest ancestor exactly for up to
+product's own `:root` overrides win. The first rule holds every token; after it, each group of
+tokens that the same modifiers change has rules of its own with only these tokens, so a duration
+that only `motion` changes is not repeated for every colour scheme and contrast, and a further
+modifier adds little to the file. The comments are the tokens' own `$description` and
+`$deprecated`, once per token. Its selectors resolve the nearest ancestor exactly for up to
 two nested values of the same modifier ([switching and nesting](../spec/modes.md#switching-and-nesting));
 inside a third alternating level (light in dark in light), an element that sets only another
-modifier keeps the values it inherits. It sets the CSS `color-scheme` only for the contexts `light`
-and `dark`.
+modifier which changes the same tokens keeps the values it inherits; tokens that this modifier does
+not change are right at every level. It sets the CSS `color-scheme` only for the contexts `light` and
+`dark`, together with the tokens that vary, so a design system none of whose tokens vary has only the
+default one.

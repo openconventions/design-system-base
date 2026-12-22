@@ -84,6 +84,15 @@ class Adoption(unittest.TestCase):
         self.assertEqual(code, 0, data)
         self.assertFalse([f for f in data["findings"] if "placeholder" in f["message"]], data)
 
+    def test_init_takes_the_names_of_the_fallback_fonts_out_of_their_quotes(self):
+        def family(fallback):
+            fonts = [{"family": "Example Sans", "fallback": fallback}]
+            return ds.starter_tokens({"fonts": fonts})["font"]["body"]["$value"]
+
+        self.assertEqual(family("\"Segoe UI\", 'Noto, Sans' , system-ui, sans-serif"),
+                         ["Example Sans", "Segoe UI", "Noto, Sans", "system-ui", "sans-serif"])
+        self.assertEqual(family(""), ["Example Sans", "system-ui", "sans-serif"])
+
     def test_init_writes_a_design_system_that_checks_and_builds(self):
         ds_dir = self.separate()
         code, out, err = run("init", ds_dir, *LICENCE)
@@ -103,7 +112,7 @@ class Adoption(unittest.TestCase):
                          {"light": [], "dark": [{"$ref": "modes/dark.tokens.json"}]})
         self.assertEqual(resolver["sets"]["semantic"], {"sources": [{"$ref": "semantic.tokens.json"}]})
         self.assertIn("## [0.1.0]\n", (ds_dir / "CHANGELOG.md").read_text())
-        self.assertEqual((ds_dir / ".gitattributes").read_text().splitlines()[-1], "* text=auto eol=lf")
+        self.assertEqual((ds_dir / ".gitattributes").read_text(), ds.oc_tools.GITATTRIBUTES)
         agents = (ds_dir / "AGENTS.md").read_text()
         self.assertIn("## Commands\n", agents)
         self.assertIn("`python3 external/design-system-base/tools/ds.py check .`", agents)

@@ -63,18 +63,30 @@ export function resolvedPlugin({
   };
 }
 
+/** The token variable a declaration belongs to: its own, or the one a part such as -font-size extends. */
+function variableOf(name, comments) {
+  while (name && !(name in comments)) {
+    name = name.slice(0, Math.max(name.lastIndexOf("-"), 0));
+  }
+  return name;
+}
+
 /**
- * Wraps the declarations of one permutation in the rule ds.py computed for it; in the rule with
- * comments, a deprecated variable gets a comment with its deprecation before it.
+ * Wraps the declarations of one permutation in the rule ds.py computed for it. The comments are the
+ * token's own description and deprecation, in the rule with comments and once per token; those of
+ * Terrazzo go, since it gives a token that others refer to the description of the referring one.
  */
-function prepare(entry, contents, deprecated) {
+function prepare(entry, contents, comments) {
+  let last = "";
   const lines = contents
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line && (entry.comments || !line.startsWith("/*")))
+    .filter((line) => /^(--|\/\/)/.test(line)) // declarations, and Terrazzo's probe of the indentation
     .flatMap((line) => {
-      const note = entry.comments && deprecated[line.split(":")[0]];
-      return note ? [`/* ${note} */`, line] : [line];
+      const token = entry.comments ? variableOf(line.split(":")[0], comments) : "";
+      const notes = token && token !== last ? comments[token].map((note) => `/* ${note} */`) : [];
+      last = token;
+      return [...notes, line];
     });
   if (entry.scheme) {
     lines.unshift(`color-scheme: ${entry.scheme};`);
@@ -91,9 +103,9 @@ function prepare(entry, contents, deprecated) {
 /**
  * Options of @terrazzo/plugin-css: only semantic tokens, values written out (no var() references
  * to primitives), one rule per permutation and media condition in the order ds.py gives, and
- * `deprecated` as {variable name: comment text}.
+ * `comments` as {variable name: [comment texts]}.
  */
-export function cssOptions({ prefix, ids, entries, deprecated = {} }, transformCSSValue) {
+export function cssOptions({ prefix, ids, entries, comments = {} }, transformCSSValue) {
   return {
     filename: "tokens.css",
     include: ids,
@@ -106,7 +118,7 @@ export function cssOptions({ prefix, ids, entries, deprecated = {} }, transformC
     permutations: entries.map((entry) => ({
       input: entry.input,
       ...(entry.include ? { include: entry.include } : {}),
-      prepare: (contents) => prepare(entry, contents, deprecated),
+      prepare: (contents) => prepare(entry, contents, comments),
     })),
   };
 }

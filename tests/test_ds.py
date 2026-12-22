@@ -468,9 +468,9 @@ class Pipeline(unittest.TestCase):
              "usage: 'onLight' is a required property"])
         self.assertIn("manifest schema of brand-base >=0.1.0 <0.3.0", problems[0].hint)
         # The fields common requires come through the schema of brand-base.
-        self.assertIn("(root): 'executable' is a required property", [
+        self.assertIn("(root): 'version' is a required property", [
             p.message for p in ds.brand_manifest_problems(
-                {k: v for k, v in manifest.items() if k != "executable"})])
+                {k: v for k, v in manifest.items() if k != "version"})])
         ds_dir = self.copy()
         rerelease(ds_dir / "external" / "brand", lambda m: m["assets"].clear())
         code, _, err = run("check", ds_dir)
@@ -582,8 +582,54 @@ class Pipeline(unittest.TestCase):
         entries, varying = ds.css_entries(json.loads(self.read("json/tokens.json")))
         counts = [len(e["media"]) for e in entries]
         self.assertEqual(counts, sorted(counts))
-        self.assertIn("content.muted", varying)
-        self.assertNotIn("space.4", varying)
+        self.assertIn("content.muted", varying["colorScheme", "contrast"])
+        self.assertFalse(any("space.4" in ids for ids in varying.values()))
+
+    def test_css_groups_hold_only_the_tokens_their_modifiers_change(self):
+        value = lambda n: {"$type": "dimension", "$value": {"value": n, "unit": "px"}}
+        permutations = [
+            {"input": {"colorScheme": c, "contrast": k, "motion": m},
+             "tokens": {"surface.default": value(c == "dark"), "border.width": value(c == "dark" and k == "high"),
+                        "duration.fast": value(m == "full"), "space.4": value(16)}}
+            for c in ("light", "dark") for k in ("standard", "high") for m in ("full", "reduced")]
+        modifiers = {"colorScheme": {"contexts": ["light", "dark"], "default": "light"},
+                     "contrast": {"contexts": ["standard", "high"], "default": "standard"},
+                     "motion": {"contexts": ["full", "reduced"], "default": "full"}}
+        resolved = {"modifiers": modifiers, "permutations": permutations}
+        self.assertEqual(ds.css_groups(resolved), {
+            ("colorScheme", "contrast"): ["border.width"], ("motion",): ["duration.fast"],
+            ("colorScheme",): ["surface.default"]})
+        entries, _ = ds.css_entries(resolved)
+        reduced = [e for e in entries if e["include"] == ["duration.fast"] and e["input"]["motion"] == "reduced"]
+        self.assertEqual([(e["selectors"], e["media"], e["label"]) for e in reduced], [
+            (['[data-motion="reduced"]'], [], "motion=reduced"),
+            ([":root:not([data-motion])"], ["(prefers-reduced-motion: reduce)"], "motion=reduced")])
+
+    def test_css_sets_color_scheme_when_no_token_depends_on_it(self):
+        source = self.copy()
+
+        def rules(high):
+            ds_dir = self.copy_of(source)
+            edit(ds_dir / "src" / "example.resolver.json", lambda d: (
+                d["modifiers"]["colorScheme"]["contexts"].update(
+                    dark=d["modifiers"]["colorScheme"]["contexts"]["light"]),
+                d["modifiers"]["contrast"]["contexts"].update(high=high)))
+            code, _, err = run("build", ds_dir)
+            self.assertEqual(code, 0, err)
+            return css_rules((ds_dir / "dist" / "css" / "tokens.css").read_text())
+
+        dark = [(media, selector) for media, selector, found in rules([{"$ref": "modes/high.json"}])
+                if found.get("color-scheme") == "dark"]
+        self.assertTrue(any(media is None and '[data-theme="dark"]' in selector for media, selector in dark), dark)
+        self.assertTrue(any(media == "(prefers-color-scheme: dark)" and ":root:not([data-theme])" in selector
+                            for media, selector in dark), dark)
+        self.assertEqual(len(rules([])), 1, "without a token that varies, the default rule is all there is")
+
+    def test_css_comments_describe_the_token_itself_once(self):
+        css = self.read("css/tokens.css")
+        self.assertIn("  /* Raised surfaces */\n  --ds-shadow-raised:", css)
+        self.assertEqual(css.count("/* Shadow colour */"), 1, "not on the shadow that refers to it")
+        self.assertEqual(css.count("/* Body text */\n  --ds-text-body"), 1, "not on every part of the style")
 
     def test_css_structure(self):
         resolved = json.loads(self.read("json/tokens.json"))
@@ -593,26 +639,26 @@ class Pipeline(unittest.TestCase):
         for (media, selector, declarations), entry in zip(rules, entries):
             self.assertEqual(media, " and ".join(entry["media"]) or None)
             self.assertEqual(selector, f":where({', '.join(entry['selectors'])})")
-            self.assertEqual(declarations.get("color-scheme"), entry["input"]["colorScheme"])
+            self.assertEqual(declarations.get("color-scheme"), entry["scheme"])
             names = {n for n in declarations if n.startswith("--ds-")}
             wanted = entry["include"]
             wanted = resolved["permutations"][0]["tokens"] if wanted is None else wanted
             expected = {"--ds-" + i.replace(".", "-") for i in wanted}
             self.assertLessEqual(expected, names)  # typography adds -font-size and the like
             self.assertTrue(all(any(n == e or n.startswith(e + "-") for e in expected) for n in names))
-        dark = next(r for r in rules if r[0] == "(prefers-color-scheme: dark)")
-        self.assertIn(":not([data-theme]):not([data-theme] *)", dark[1])
-        attribute = next(r for r in rules if r[0] is None and '[data-theme="dark"]' in r[1]
-                         and '[data-contrast="high"]' not in r[1])
+        dark = next(r for r in rules if r[0] == "(prefers-color-scheme: dark)" and "data-contrast" not in r[1])
+        self.assertEqual(dark[1], ":where(:root:not([data-theme]))")
+        self.assertTrue(any(r[0] and ":not([data-theme]):not([data-theme] *)" in r[1] for r in rules))
+        attribute = next(r for r in rules if r[1] == ':where([data-theme="dark"])')
         self.assertEqual(dark[2], attribute[2], "attribute and system setting give the same values")
         self.assertNotEqual(dark[2]["--ds-surface-default"], rules[0][2]["--ds-surface-default"])
 
     def test_color_scheme_only_for_light_and_dark(self):
-        colour = {"$type": "color", "$value": srgb("#ffffff")}
+        colours = {"light": "#ffffff", "dark": "#000000", "x-sepia": "#f4ecd8"}
         resolved = {
-            "modifiers": {"colorScheme": {"contexts": ["light", "dark", "x-sepia"], "default": "light"}},
-            "permutations": [{"input": {"colorScheme": c}, "tokens": {"surface.default": colour}}
-                             for c in ("light", "dark", "x-sepia")],
+            "modifiers": {"colorScheme": {"contexts": list(colours), "default": "light"}},
+            "permutations": [{"input": {"colorScheme": c}, "tokens": {
+                "surface.default": {"$type": "color", "$value": srgb(value)}}} for c, value in colours.items()],
         }
         entries, _ = ds.css_entries(resolved)
         schemes = {e["input"]["colorScheme"]: e["scheme"] for e in entries}

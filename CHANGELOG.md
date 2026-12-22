@@ -6,6 +6,30 @@ All notable changes to this repository are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+A much smaller tokens.css with the same values, and valid font names from init.
+
+### Changed
+
+- `css/tokens.css` repeats only what changes: each group of tokens that the same modifiers change has
+  its own rules, instead of every varying token in the rules of every combination of all modifiers.
+  The values an element gets stay the same; an example with `colorScheme`, `contrast`, `motion` and
+  `platform` shrinks from 235 KB to 15 KB. A design system that left `contrast` or `motion` to its
+  products because of the size can now declare them.
+- `init` writes a `.gitattributes` that also keeps the bytes of vendored and built releases and of
+  licence texts; an existing design system adds the lines of `spec/common/releases.md` (line endings)
+  and runs `git add --renormalize .` once.
+- common 0.3.0 and brand-base 0.2.1.
+
+### Fixed
+
+- `init` takes the names out of the quotes of the brand's `fallback` list, such as `"Segoe UI"`; they
+  were quoted twice in every output, which is invalid CSS. In an existing design system, remove the
+  inner quotes in `font.body` of the semantic tokens and build again.
+- The comments of `css/tokens.css` are the token's own description, no longer the one of a token it
+  refers to, and stand once per token instead of before every part of a text style.
+
 ## [0.2.0] - 2026-12-21
 
 Less ceremony: core contents are warnings except what a CSS product needs for focus and contrast;
@@ -65,7 +89,8 @@ Ships common 0.2.0 and checks brand releases against brand-base 0.1.1.
 - `tools/ds.py`, the reference tool on the pinned Terrazzo: `init`, `install`, `check` and `build`;
   documented in `docs/reference-tool.md`.
 
-[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/openconventions/design-system-base/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/openconventions/design-system-base/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/openconventions/design-system-base/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/openconventions/design-system-base/releases/tag/v0.1.0

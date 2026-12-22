@@ -2,16 +2,16 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: 'chore(release): 0.2.1...'
-      sha: 3115a043f2d43754b27671ee08bd560d0b1d9e66
+      commitTitle: 'chore(release): 0.3.0...'
+      sha: 607eeb3df8c974598acbe397bf97e49671e428e8
       tags:
-      - v0.2.1
+      - v0.3.0
     path: common
   - git:
-      commitTitle: 'chore(release): 0.2.0...'
-      sha: b2aad475736622e2184a871f6c2425a29e13e76f
+      commitTitle: 'chore(release): 0.2.1...'
+      sha: 51c2a78c5fb70cb71a80a7963681d3f5cf47f942
       tags:
-      - v0.2.0
+      - v0.2.1
     path: brand-base
   path: external
 kind: LockConfig
