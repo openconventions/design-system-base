@@ -8,13 +8,17 @@ directories:
       tags:
       - v0.5.0
     path: common
-  - directory: {}
+  - git:
+      commitTitle: 'feat: release 0.4.0, the last changes before publication (#2)...'
+      sha: ec77c86d95b3ffa2a9b70a512c5060087970943d
+      tags:
+      - v0.4.0
     path: brand-base
   - git:
-      commitTitle: 'feat(brand): release the Open Conventions identity v1.0.0...'
-      sha: e3567938ba2048a3e482f2dadd5848952aa34d9f
+      commitTitle: 'chore(release): 1.0.1...'
+      sha: 0bd4bc0a4980f38d53431fbfe7ef64f52165bafd
       tags:
-      - v1.0.0
+      - v1.0.1
     path: brand
   - configDigest: 0eb3a2d9815ce69c300bf476b07072e8847fde571e60f2733180937d64940cec
     git:

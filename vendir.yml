@@ -12,16 +12,19 @@ directories:
         includePaths:
           - dist/**/*
         newRootPath: dist
-      # Until brand-base v0.4.0 is tagged; then the git source with that ref again.
       - path: brand-base
-        directory:
-          path: ../brand-base/dist
+        git:
+          url: https://github.com/openconventions/brand-base.git
+          ref: v0.4.0
+        includePaths:
+          - dist/**/*
+        newRootPath: dist
       # The project's own logo, only for the pages for people. It is no part of a release of this
       # repository, so that brand can keep building on the bases.
       - path: brand
         git:
           url: https://github.com/openconventions/brand.git
-          ref: v1.0.0
+          ref: v1.0.1
         legalPaths: []
         includePaths:
           - dist/manifest.json
