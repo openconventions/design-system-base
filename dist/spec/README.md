@@ -1,6 +1,6 @@
 # Design-system specification
 
-Version 0.1.0 (draft). This specification defines a design system that sits between a brand and
+This specification defines a design system that sits between a brand and
 the products that use it: semantic tokens with one vocabulary, modes, generated outputs for the
 web and for platforms without CSS, base styles and interaction contracts.
 
@@ -47,7 +47,7 @@ A design system specialises this base with the six steps of the
 | --- | --- |
 | Vocabulary and schema | [`vocabulary/v1.json`](../vocabulary/v1.json) and [`config.schema.json`](../schemas/v1/config.schema.json). |
 | Selection | The roles it needs from the vocabulary; reserved modifiers and their contexts; the outputs; the placement `separate` or `embedded`. |
-| Parameters with defaults | Contrast `level` (`AA`), a contrast pair's `kind` (`text`), `over` (`surface.default`) and `minimum` (the level's, only raised), the CSS `prefix` (`ds`), the `placement` (`separate`); units, scales and values are its own. |
+| Parameters with defaults | Contrast `level` (`AA`), a contrast pair's `kind` (`text`), `over` (`surface.default`) and `minimum` (the level's, only raised), the `cssPrefix` (`ds`), the `placement` (`separate`); units, scales and values are its own. |
 | Own additions with `x-` | Categories, roles, variants, states and scale steps ([vocabulary](vocabulary.md#own-roles)); own modifiers and own contexts of reserved ones, with own system settings ([modes](modes.md#switching-and-nesting)); each listed with a reason in `extensions.md`. Data outside the vocabulary, such as print values, goes into DTCG `$extensions`. |
 | Deviation with a reason | None: the contrast ratios come from WCAG 2.2 and the other checks keep outputs consistent; a need the vocabulary misses is an own name, not a deviation. |
 | A built release referenced instead of copied | Products take `dist/` with its manifest, `SHA256SUMS`, licences and `REUSE.toml` ([outputs](outputs.md)) and never copy values. |

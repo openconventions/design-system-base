@@ -130,6 +130,6 @@ unnecessary.
 
 Every variable starts with `--ds-`, so the design system's variables never mix with a product's
 own custom properties or with the brand's variables. Two design systems on one page each set
-their own `prefix.css` in `design-system.json` (`"prefix": { "css": "shop" }` gives
+their own `cssPrefix` in `design-system.json` (`"cssPrefix": "shop"` gives
 `--shop-action-default`), so their variables do not collide. The mode attributes are shared: a
 `data-theme="dark"` switches both design systems.

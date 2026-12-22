@@ -5,9 +5,10 @@
 A design system's check gate MUST verify:
 
 - that `design-system.json` validates against its schema, `VERSION` next to it holds a semantic
-  version with an entry in `CHANGELOG.md` beside it, the text of its `licence` exists in `LICENSES/`
-  of the repository, an embedded design system lives in `design/` of its product, and the brand
-  release (vendored, or built into the product's `dist/brand/`) is a
+  version with an entry in `CHANGELOG.md` beside it (a missing entry is a warning until the build),
+  the text of its `licence` exists in `LICENSES/` of the repository, an embedded design
+  system lives in `design/` of its product, and the brand release (vendored, or built into the
+  product's `dist/brand/`) is a
   [supported brand release](#supported-brand-releases) that matches its manifest and carries the
   fields the pipeline reads beyond the manifest schema of brand-base (when it ships font files
   `fonts`, each with a `style` of `normal` or `italic`, a CSS weight and, if shipped, a `copyright`,
@@ -48,24 +49,15 @@ they still keep copies, a drift test against the released JSON.
 
 ## Supported brand releases
 
-This version of design-system-base supports brand releases built with brand-base
-`>=0.1.0 <0.4.0`: the `standard` of the brand release's manifest MUST name
-`openconventions/brand-base` in a version from 0.1.0 up to, but not including, 0.4.0 (so no
-pre-release of 0.4.0 either), and the manifest MUST validate against the manifest schema of
-brand-base, which includes the release manifest of common. The release of design-system-base ships
-that schema in `schemas/brand-base/v1/manifest.schema.json`, so the check needs no network. A
-brand release of another standard, of a version outside the range or with a manifest that does not
-follow the schema is an error with a hint.
+The manifest of a brand release MUST name `openconventions/brand-base` as its `standard` and have
+what the manifest schema of brand-base asks for, which includes the release manifest of common. The
+release of design-system-base ships that schema in `schemas/brand-base/v1/manifest.schema.json`, so
+the check needs no network. A brand is not refused because it is newer: the check ignores
+fields it does not know, warns about a brand built with a newer brand-base than the one whose schema
+it ships (0.4) and refuses only one built with a newer major version
+([releases][releases-contract]).
 
-A release of design-system-base supports the minor versions of brand-base whose manifests the schema
-it ships describes: the minor version whose release it vendors, and the earlier ones whose manifests
-that schema still reads, up to, but not including, the next minor version. brand-base 0.2.0 adds
-only optional fields (the colours of the web app manifest and a font's own licence text), and 0.3.0
-adds `web` and `unicodeRange` of a font and makes the minimum width of a logo optional, so its
-schema reads the manifests of 0.1 and 0.2 as well. A brand release of a later minor version needs a
-release of design-system-base that ships its schema. Dropping a minor version of brand-base is a
-breaking change ([versions](#versions)); supporting another one is not, while the manifests of the
-earlier ones still validate.
+[releases-contract]: common/releases.md#the-dist-contract
 
 ## Versions
 
@@ -74,8 +66,6 @@ earlier ones still validate.
 | A renamed or removed token, a changed meaning, a moved file in `dist/` | major, with a `$deprecated` alias kept for at least one minor version first |
 | A new token, mode or output | minor |
 | A new value with the same meaning | patch |
-| Dropping a minor version of brand-base ([supported brand releases](#supported-brand-releases)) | major (a minor before 1.0.0) |
-| Supporting another minor version of brand-base whose schema still reads the earlier manifests | minor |
 
 Before 1.0.0 a minor version may break, as Semantic Versioning allows. A value that breaks a
 contrast rule MUST fail the build; it is never released.

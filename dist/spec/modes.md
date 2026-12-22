@@ -101,17 +101,19 @@ Without an attribute or a matching setting, the modifier's default context appli
 
 A design system MAY let an own modifier's context, an own context of a reserved modifier, or a
 context of `platform` follow a further system setting: `systemSettings` in `design-system.json`
-maps it to one media feature, for example `(prefers-reduced-transparency: reduce)` for a context
+maps it to a media condition, for example `(prefers-reduced-transparency: reduce)` for a context
 `reduced` of an own modifier `x-transparency`, `(prefers-contrast: less)` for an own context
-`x-less` of `contrast`, or `(pointer: coarse)` for `touch` of `platform`, so larger targets
-follow a coarse pointer on the web. It never replaces a setting of the table above and never
-names a default context, and a media feature switches only one context: neither one of the table
-nor another own setting may already use it.
+`x-less` of `contrast`, or `(pointer: coarse) or (width < 40rem)` for `touch` of `platform`, so
+larger targets follow a coarse pointer or a small window on the web. A condition is one media
+feature, or several joined by `and` or by `or`. It never replaces a setting of the table above and
+never names a default context, and a condition switches only one context: neither the table nor
+another own setting may already use it. Where the conditions of two contexts of one modifier hold
+at once, the context that comes later in the resolver wins.
 
 <!-- validate: config.schema.json -->
 ```json
 {
-  "name": "example-co/design-system",
+  "release": "example-co/design-system",
   "licence": "LicenseRef-Example-Co",
   "copyright": "2026 Example Co",
   "resolver": "src/example.resolver.json",
@@ -119,7 +121,7 @@ nor another own setting may already use it.
   "systemSettings": {
     "x-transparency": { "reduced": "(prefers-reduced-transparency: reduce)" },
     "contrast": { "x-less": "(prefers-contrast: less)" },
-    "platform": { "touch": "(pointer: coarse)" }
+    "platform": { "touch": "(pointer: coarse) or (width < 40rem)" }
   },
   "outputs": ["json", "contrast", "css"]
 }
@@ -127,6 +129,37 @@ nor another own setting may already use it.
 
 How the reference tool writes these selectors, and its limits with nested modes, is in
 [its documentation](../docs/reference-tool.md#-css).
+
+## High contrast per colour scheme
+
+`contrast` and `colorScheme` combine without an own system setting: `high` applies in both schemes.
+Where it needs other values in dark than in light, each scheme declares them as primitives under one
+name, and `high` refers to that name. The values then follow the system settings and the attributes
+alike; a condition such as `(prefers-contrast: more) and (prefers-color-scheme: dark)` would miss a
+`data-theme` that the page sets.
+
+```json
+{
+  "modifiers": {
+    "colorScheme": {
+      "contexts": {
+        "light": [{ "color": { "high": { "$type": "color", "line": { "$value": "{color.gray.900}" } } } }],
+        "dark": [{ "color": { "high": { "$type": "color", "line": { "$value": "{color.gray.50}" } } } }]
+      },
+      "default": "light"
+    },
+    "contrast": {
+      "contexts": {
+        "standard": [],
+        "high": [{ "border": { "$type": "color", "default": { "$value": "{color.high.line}" } } }]
+      },
+      "default": "standard"
+    }
+  }
+}
+```
+
+The contexts hold their tokens inline here to be short; files work the same way.
 
 ## Accent overrides
 

@@ -6,10 +6,44 @@ All notable changes to this repository are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+The same names as in every base, and a brand may be newer than the design system.
+
+### Migration
+
+- In `design-system.json`, first rename `name` to `release`, then `title` to `name`, and write
+  `"prefix": { "css": "ds" }` as `"cssPrefix": "ds"`. A `profile` becomes `placement`. `ds.py` names
+  the lines to write.
+- In scripts, `ds.py init --name` is `--release` now, and `--title` is `--name`.
+- Vendor the release, run `check`, build again and commit `dist/`. The tokens stay the same, so
+  products change nothing. Do so before or together with a brand built with brand-base 0.4.0.
+
+### Added
+
+- An own system setting may join media features by `and` or by `or` and compare a width, such as
+  `(pointer: coarse) or (width < 40rem)` for `touch` of `platform`.
+- `spec/modes.md` shows high contrast with other values per colour scheme.
+- `docs/quick-start.md` has the entries for `vendir.yml`, the way without vendir and the packages to
+  install without Nix; `ds.py` names them where one is missing. The release ships the page.
+- `init` accepts a folder that also holds `vendir.yml` and `vendir.lock.yml`, so it follows
+  vendoring without `--force`.
+
 ### Changed
 
+- The configuration calls the name of the release `release`, the display name `name` and the prefix
+  of the CSS variables `cssPrefix`, as the other bases do (common 0.5.0).
+- A brand is no longer refused because it is newer: `ds.py` ignores fields of its manifest that it
+  does not know, warns about a brand built with a newer brand-base and refuses only a newer major
+  version.
+- A missing section of the changelog is a warning in `check` and an error in `build`.
+- The specification no longer carries a version of its own; the release has one.
 - This repository follows the handbook of the project, vendored in `external/handbook/`: a
   declaration in `repository.toml`, the same check gate as the other repositories and Git hooks.
+
+### Removed
+
+- `profile`, the old name of `placement`.
 
 ## [0.4.0] - 2026-12-22
 
@@ -137,7 +171,8 @@ Ships common 0.2.0 and checks brand releases against brand-base 0.1.1.
 - `tools/ds.py`, the reference tool on the pinned Terrazzo: `init`, `install`, `check` and `build`;
   documented in `docs/reference-tool.md`.
 
-[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/openconventions/design-system-base/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/openconventions/design-system-base/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/openconventions/design-system-base/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/openconventions/design-system-base/compare/v0.1.1...v0.2.0

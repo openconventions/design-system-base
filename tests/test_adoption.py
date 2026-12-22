@@ -105,8 +105,8 @@ class Adoption(unittest.TestCase):
                       script.read_text())
         self.assertIn("note: LICENSES/LicenseRef-Example-Co.txt: is a placeholder", err)
         config = json.loads((ds_dir / ds.CONFIG).read_text())
-        self.assertEqual({k: config[k] for k in ("name", "title", "placement", "brand", "resolver")},
-                         {"name": "example-co/design-system", "title": "Example Co design system",
+        self.assertEqual({k: config[k] for k in ("release", "name", "placement", "brand", "resolver")},
+                         {"release": "example-co/design-system", "name": "Example Co design system",
                           "placement": "separate", "brand": "external/brand/",
                           "resolver": "src/example.resolver.json"})
         self.assertEqual(config["outputs"], ["json", "contrast", "css"])
@@ -168,18 +168,26 @@ class Adoption(unittest.TestCase):
                 self.assertGreaterEqual(ds.ratio(ds.starter_text(hue, rgb), rgb), 4.5,
                                         (background, hue))
 
+    def test_init_follows_vendoring(self):
+        ds_dir = self.separate()
+        for name in ("vendir.yml", "vendir.lock.yml"):
+            (ds_dir / name).write_text("directories: []\n")
+        (ds_dir / ".git").mkdir()
+        code, _, err = run("init", ds_dir, *LICENCE)
+        self.assertEqual(code, 0, err)
+
     def test_init_an_embedded_design_system(self):
         product = self.root / "product"
         shutil.copytree(FIXTURE / "external" / "brand", product / "dist" / "brand")
         design = product / "design"
         (design / "brand").mkdir(parents=True)  # the embedded brand's sources stay
         (design / "VERSION").write_text("2.0.0\n")  # shared with the embedded brand: kept
-        code, out, err = run("init", design, "--embedded", "--name", "example-co/shop",
-                             "--title", "Example Shop design system", *LICENCE)
+        code, out, err = run("init", design, "--embedded", "--release", "example-co/shop",
+                             "--name", "Example Shop design system", *LICENCE)
         self.assertEqual(code, 0, err)
         self.assertEqual((design / "VERSION").read_text(), "2.0.0\n")
         config = json.loads((design / ds.CONFIG).read_text())
-        self.assertEqual((config["placement"], config["brand"], config["resolver"], config["name"]),
+        self.assertEqual((config["placement"], config["brand"], config["resolver"], config["release"]),
                          ("embedded", "../dist/brand/", "example.resolver.json", "example-co/shop"))
         self.assertTrue((design / "semantic.tokens.json").is_file())
         self.assertIn("## [2.0.0]\n", (design / "CHANGELOG.md").read_text(), "the shared VERSION")
@@ -305,6 +313,9 @@ class Adoption(unittest.TestCase):
         code, data = findings("init", self.separate("json"))
         self.assertEqual([(f["where"], f["hint"]) for f in data["findings"]],
                          [("ds.py init", "run `ds.py init --help`")])
+        code, data = findings("init", self.separate("old"), "--name", "example-co/shop", *LICENCE)
+        self.assertEqual(code, 2, "--name is the display name")
+        self.assertIn("--release example-co/shop", errors_of(data)[0]["message"])
         code, data = findings("bogus")
         self.assertEqual((code, data["findings"][0]["where"]), (2, "ds.py"))
         brand = self.separate("broken") / "external" / "brand"

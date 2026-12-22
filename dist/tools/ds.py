@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The design-system pipeline of Open Conventions (spec/ of design-system-base).
 
-    python3 tools/ds.py init <ds-dir> --licence <id> --copyright <holder> [--name …]
-                             [--title …] [--brand <dir>] [--embedded] [--force]
+    python3 tools/ds.py init <ds-dir> --licence <id> --copyright <holder> [--release …]
+                             [--name …] [--brand <dir>] [--dark] [--embedded] [--force]
     python3 tools/ds.py install <ds-dir>
     python3 tools/ds.py check <ds-dir>
     python3 tools/ds.py build <ds-dir> [--out <dist>] [--check] [--since <previous dist>]
@@ -80,11 +80,9 @@ BRAND_MANIFEST_SCHEMAS = [
     BASE / "schemas" / "brand-base" / "v1" / "manifest.schema.json",
     BASE / "external" / "brand-base" / "schemas" / "v1" / "manifest.schema.json",
 ]
-# The versions of brand-base whose brand releases this release supports, the `standard` of the
-# brand release's manifest: from the first (inclusive) to the second (exclusive). They are the minor
-# versions whose manifests the shipped manifest schema of brand-base describes: brand-base 0.2.0 and
-# 0.3.0 only add or loosen fields, so the schema reads the manifests of 0.1 as well (spec/checks.md).
-BRAND_BASE_VERSIONS = ("0.1.0", "0.4.0")
+# The minor version of brand-base whose manifest schema this release ships. A brand built with a newer one
+# is a warning, with a newer major version an error (spec/checks.md).
+BRAND_BASE_KNOWN = (0, 4)
 SEMVER = oc_release.SEMVER  # Semantic Versioning without leading zeros, shared by every base; used with fullmatch
 SEGMENT = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 THRESHOLDS = {
@@ -98,8 +96,6 @@ MEDIA = {
     ("contrast", "high"): "(prefers-contrast: more)",
     ("motion", "reduced"): "(prefers-reduced-motion: reduce)",
 }
-# A media feature with one value, the only form an own system setting may take (spec/modes.md).
-MEDIA_FEATURE = re.compile(r"\([a-z][a-z-]*: [a-z0-9][a-z0-9-]*\)")
 # Every output this pipeline builds and the file it writes; the `outputs` of the configuration
 # schema are exactly these (spec/outputs.md).
 OUTPUTS = {
@@ -240,24 +236,21 @@ def label(input):
 
 
 CONFIG_HINTS = {  # a hint per field of design-system.json that fails its schema
-    "name": "set name to the release name <owner>/<repository>, such as example-co/design-system",
-    "title": "set title to the display name, such as Example Co design system",
+    "release": "set release to the release name <owner>/<repository>, such as example-co/design-system",
+    "name": "set name to the display name, such as Example Co design system",
     "licence": "set licence to one SPDX licence identifier or LicenseRef-… (no expression), with "
                "its text in LICENSES/",
     "copyright": "set copyright to one non-blank line such as 2026 Example Co, or a list of such "
                  "lines",
     "placement": "set placement to separate or embedded",
-    "profile": "rename profile to placement (the old name of the field) and set it to separate or "
-               "embedded",
-    "prefix": "set prefix.css to lower-case ASCII letters and digits, such as ds",
+    "cssPrefix": "set cssPrefix to lower-case ASCII letters and digits, such as ds",
     "brand": "set brand to the path of the vendored brand release, such as external/brand/",
     "resolver": "set resolver to the path of the resolver file, ending in .resolver.json",
     "contrast": "list contrast pairs as {\"foreground\": <token>, \"background\": <token>} with "
                 "an optional kind (text, large-text, non-text), over and an own minimum ratio "
                 "(1 … 21)",
-    "systemSettings": "map an own modifier context to one media feature, such as "
-                      "{\"x-transparency\": {\"reduced\": \"(prefers-reduced-transparency: "
-                      "reduce)\"}}",
+    "systemSettings": "map an own modifier context to a media condition: features joined by and, or by "
+                      "or, such as {\"platform\": {\"touch\": \"(pointer: coarse) or (width < 40rem)\"}}",
     "outputs": "list json, contrast and at least one platform output (css or ts) in outputs, "
                f"from the outputs this pipeline builds: {', '.join(OUTPUTS)}",
 }
@@ -276,6 +269,25 @@ def config_finding(error):
                    hint or "change design-system.json to match schemas/v1/config.schema.json")
 
 
+RELEASE_NAME = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+")  # as in the schema
+
+
+def old_names(config):
+    """One finding for the field names of releases before 0.5.0, with the lines to write instead."""
+    name, prefix, new = config.get("name"), config.get("prefix"), {}
+    if "release" not in config and isinstance(name, str) and RELEASE_NAME.fullmatch(name):
+        new["name"] = ("release", name)
+    if "title" in config:
+        new["title"] = ("name", config["title"])
+    if "prefix" in config:
+        new["prefix"] = ("cssPrefix", prefix.get("css", "ds") if isinstance(prefix, dict) else prefix)
+    if not new:
+        return []
+    lines = ", ".join(f'"{field}": {json.dumps(value, ensure_ascii=False)}' for field, value in new.values())
+    return [Finding(CONFIG, f"{' and '.join(new)}: old field names, from before 0.5.0", f"write {lines} "
+                    f"instead of {' and '.join(new)}")]
+
+
 def load_config(ds_dir):
     path = ds_dir / CONFIG
     try:
@@ -287,7 +299,8 @@ def load_config(ds_dir):
         raise Failure([Finding(CONFIG, str(error), f"fix the JSON syntax of {CONFIG} at the "
                                "position named")])
     schema = read_json(BASE / "schemas" / "v1" / "config.schema.json")
-    problems = [config_finding(e) for e in Draft202012Validator(schema).iter_errors(config)]
+    problems = old_names(config) if isinstance(config, dict) else []
+    problems = problems or [config_finding(e) for e in Draft202012Validator(schema).iter_errors(config)]
     if problems:
         raise Failure(problems)
     return config
@@ -356,6 +369,10 @@ def node_modules(ds_dir):
     return modules
 
 
+NODE_HINT = ("enter the dev shell, or install Node.js 20.12 or later, which Terrazzo needs (nodejs.org, or "
+             "`apt install nodejs npm` where that is new enough)")
+
+
 def install(ds_dir):
     """Copies the base's package files into <ds-dir>/.ds-tools/ and runs `npm ci` there."""
     check_base()
@@ -374,8 +391,7 @@ def install(ds_dir):
             raise FileNotFoundError("npm")
         run = subprocess.run([npm, *command[1:]], cwd=tools, check=False, **quiet)
     except FileNotFoundError:
-        raise Failure([Finding("npm", "not found", "enter the dev shell or install Node.js with "
-                               "npm (Node.js is needed for Terrazzo)")], code=2)
+        raise Failure([Finding("npm", "not found", f"{NODE_HINT}, with npm")], code=2)
     if run.returncode:
         output = ((run.stdout or "") + (run.stderr or "")).strip()[-2000:]
         raise Failure([Finding(tools, f"`{' '.join(command)}` failed" + (f": {output}" if output
@@ -422,8 +438,7 @@ def terrazzo(modules, workdir, resolver, imports, plugins):
             check=False,
         )
     except FileNotFoundError:
-        raise Failure([Finding("node", "not found", "enter the dev shell or install Node.js "
-                               "(needed for Terrazzo)")], code=2)
+        raise Failure([Finding("node", "not found", NODE_HINT)], code=2)
     if run.returncode:
         output = (run.stdout + run.stderr).strip()
         raise Failure([Finding(resolver.name, f"Terrazzo failed: {output}", "fix the token file "
@@ -579,7 +594,7 @@ def system_settings(config):
 
 def settings_of(config, modifiers):
     """The system setting of every modifier context that follows one, fixed or own, as
-    {modifier: {context: media feature}} (json/tokens.json), for platforms without CSS."""
+    {modifier: {context: media condition}} (json/tokens.json), for platforms without CSS."""
     media = system_settings(config)
     found = {name: {c: media[name, c] for c in modifier["contexts"] if (name, c) in media}
              for name, modifier in modifiers.items()}
@@ -588,8 +603,8 @@ def settings_of(config, modifiers):
 
 def system_setting_problems(config, modifiers, vocabulary):
     """An own system setting maps an own modifier's context, or an own context of a reserved
-    modifier, to one media feature; it never replaces a fixed one or the default context, and no
-    media feature switches two contexts, so none competes silently with another."""
+    modifier, to a media condition; it never replaces a fixed one or the default context, and no
+    condition switches two contexts, so none competes silently with another."""
     own, problems = vocabulary["ownPrefix"], []
     taken = {query: f"{m}={c}" for (m, c), query in MEDIA.items()}
     for name, contexts in config.get("systemSettings", {}).items():
@@ -599,8 +614,8 @@ def system_setting_problems(config, modifiers, vocabulary):
             problem = lambda message, hint: Finding(at, message, hint)
             if query in taken:
                 problems.append(problem(f"{query} already switches {taken[query]}",
-                                      f"choose another media feature for {name}={context}: one "
-                                      "media feature switches only one context"))
+                                      f"choose another media condition for {name}={context}: one "
+                                      "condition switches only one context"))
             taken.setdefault(query, f"{name}={context}")
             if name not in modifiers or context not in modifiers[name]["contexts"]:
                 problems.append(problem("no such modifier context in the resolver",
@@ -614,11 +629,6 @@ def system_setting_problems(config, modifiers, vocabulary):
             elif context == modifiers[name]["default"]:
                 problems.append(problem("the default context needs no system setting",
                                       f"remove {name}={context} from systemSettings"))
-            if not MEDIA_FEATURE.fullmatch(query):
-                problems.append(problem(f"{query!r} is not one media feature such as "
-                                      "(prefers-reduced-transparency: reduce)",
-                                      "write one media feature in parentheses, such as "
-                                      "(prefers-reduced-transparency: reduce)"))
     return problems
 
 
@@ -701,22 +711,8 @@ def extension_problems(ds_dir, ids, modifiers, vocabulary):
 
 def placement(config):
     """Where the design system lives: `separate` (its own repository) or `embedded` (in design/ of
-    the one product that uses it). `profile` is the old name of the field and is still read."""
-    return config.get("placement", config.get("profile", "separate"))
-
-
-def placement_problems(config):
-    """The old field name `profile` still works, with a warning that names the migration; both
-    names at once are an error."""
-    if "profile" not in config:
-        return []
-    if "placement" in config:
-        return [Finding(f"{CONFIG}#/profile", "profile is the old name of placement; set only "
-                        "placement", f"remove profile from {CONFIG} and keep placement")]
-    notify(Finding(f"{CONFIG}#/profile", "profile is the old name of placement and still read",
-                   f"rename the field profile to placement in {CONFIG}; the value stays",
-                   level="warning"))
-    return []
+    the one product that uses it)."""
+    return config.get("placement", "separate")
 
 
 def repository_root(ds_dir, config):
@@ -1039,26 +1035,8 @@ VENDOR_AGAIN = "vendor the brand release again unchanged from its release (never
 FIX_BRAND = "fix this in the brand's repository and vendor its new release"
 
 
-version_key = oc_tools.version_key  # the order of Semantic Versioning, a pre-release before its release
-
-
-def brand_base_range():
-    """The supported versions of brand-base as a range, such as `>=0.1.0 <0.2.0`."""
-    return f">={BRAND_BASE_VERSIONS[0]} <{BRAND_BASE_VERSIONS[1]}"
-
-
-def brand_base_supported(version):
-    """Whether brand releases of this version of brand-base are supported: at least the first
-    of BRAND_BASE_VERSIONS and below the second, whose pre-releases are below it as well."""
-    low, high = (version_key(v) for v in BRAND_BASE_VERSIONS)
-    if not (isinstance(version, str) and SEMVER.fullmatch(version)):
-        return False
-    key = version_key(version)
-    return low <= key and key[:3] < high[:3]
-
-
 def standard_problems(manifest):
-    """Problems of the `standard` a brand release names: brand-base in a supported version."""
+    """Problems of the `standard` a brand release names: brand-base, of no newer major version."""
     standard = manifest.get("standard") if isinstance(manifest, dict) else None
     name = standard.get("name") if isinstance(standard, dict) else None
     version = standard.get("version") if isinstance(standard, dict) else None
@@ -1067,15 +1045,11 @@ def standard_problems(manifest):
         return [Finding(oc_release.MANIFEST, f"{named}, not {BRAND_BASE}: no brand release",
                         f"vendor the dist/ of a brand built with brand-base, whose manifest names "
                         f"the standard {BRAND_BASE}")]
-    if not (isinstance(version, str) and SEMVER.fullmatch(version)):
-        return []  # no version to compare: the manifest schema reports it
-    if not brand_base_supported(version):
-        rebuild = f"vendor a release of the brand built with brand-base {brand_base_range()}"
-        older = version_key(version) < version_key(BRAND_BASE_VERSIONS[0])
-        return [Finding(oc_release.MANIFEST, f"built with brand-base {version}; this release of "
-                        f"design-system-base supports brand-base {brand_base_range()}",
-                        f"{rebuild} (build the brand again with that brand-base)" if older else
-                        f"{rebuild}, or vendor a release of design-system-base that supports "
+    # Without a version to compare, the manifest schema reports it.
+    if isinstance(version, str) and oc_tools.is_version(version) and (
+            oc_tools.version_tuple(version)[0] > BRAND_BASE_KNOWN[0]):
+        return [Finding(oc_release.MANIFEST, f"built with brand-base {version}, a newer major version than "
+                        "this design-system-base knows", "vendor a release of design-system-base that knows "
                         f"brand-base {version}")]
     return []
 
@@ -1083,13 +1057,15 @@ def standard_problems(manifest):
 def brand_manifest_problems(manifest):
     """Problems of a brand release's manifest against the manifest schema of brand-base, with
     the release manifest schema of common it references by its $id; offline, from the schemas of
-    this base."""
+    this base. Fields this version does not know are ignored (spec/releases.md of common)."""
     common = read_json(next(p for p in MANIFEST_SCHEMAS if p.is_file()))
     schema = read_json(next(p for p in BRAND_MANIFEST_SCHEMAS if p.is_file()))
     registry = Registry().with_resource(common["$id"], Resource.from_contents(common))
     errors = Draft202012Validator(schema, registry=registry).iter_errors(manifest)
+    errors = [e for e in errors if e.validator != "additionalProperties"
+              and "propertyNames" not in e.absolute_schema_path]
     hint = (f"{FIX_BRAND}: its manifest.json must follow the manifest schema of brand-base "
-            f"{brand_base_range()} (schemas/brand-base/v1/manifest.schema.json of design-system-base)")
+            "(schemas/brand-base/v1/manifest.schema.json of design-system-base)")
     # Of an error with alternatives (anyOf, oneOf), the one that fits the value best.
     errors = [best_match([e]) for e in errors]
     return [
@@ -1101,13 +1077,19 @@ def brand_manifest_problems(manifest):
 
 def brand_release_problems(root):
     """Problems of a vendored brand release and its manifest, None if it has none to read: it
-    matches its manifest, names brand-base in a supported version as its standard and follows
-    the manifest schema of brand-base."""
+    matches its manifest, names brand-base as its standard and follows the manifest schema of
+    brand-base. One built with a newer minor version than this base knows is a warning."""
     problems = oc_release.verify(root)
     if problems:
         return problems, None
     manifest = read_json(root / oc_release.MANIFEST)
-    return standard_problems(manifest) or brand_manifest_problems(manifest), manifest
+    problems = standard_problems(manifest) or brand_manifest_problems(manifest)
+    if not problems and oc_tools.version_tuple(manifest["standard"]["version"])[:2] > BRAND_BASE_KNOWN:
+        version = manifest["standard"]["version"]
+        notify(Finding(root / oc_release.MANIFEST, f"built with brand-base {version}, newer than the "
+                       f"{'.'.join(map(str, BRAND_BASE_KNOWN))} this design-system-base knows", "vendor a "
+                       f"release of design-system-base that knows brand-base {version}", level="warning"))
+    return problems, manifest
 
 
 def brand_hint(problems, manifest):
@@ -1314,11 +1296,11 @@ def brand_set_problems(files, config, brand):
     ]
 
 
-def brand_modifier_problems(files, repository):
+def brand_modifier_problems(files, repository, brand):
     """Every source a context of the modifier `brand` reads must lie in a brand release inside
     the design system's repository (vendored, or built into dist/brand/ of the product of an
-    embedded one) that matches its manifest and lists the file."""
-    problems, checked = [], {}
+    embedded one) that matches its manifest and lists the file; find_brand has checked `brand`."""
+    problems, checked = [], {brand["dir"]: []} if brand else {}
     for path in files["modifiers"].get("brand", []):
         root = next((d for d in path.parents if d.is_relative_to(repository) and d != repository
                      and (d / oc_release.MANIFEST).is_file()), None)
@@ -1408,16 +1390,23 @@ def minimum_problems(config):
     return problems
 
 
-def analyse(ds_dir, workdir):
-    """Loads, resolves and checks a design system; raises Failure with every problem found."""
+def analyse(ds_dir, workdir, release=False):
+    """Loads, resolves and checks a design system; raises Failure with every problem found. With
+    release, as in a build, a changelog without a section for VERSION is an error, not a warning."""
     check_base()
     config = load_config(ds_dir)
-    problems = placement_problems(config) + embedded_problems(ds_dir, config)
+    problems = embedded_problems(ds_dir, config)
     problems += minimum_problems(config) + licence_problems(ds_dir, config)
     if problems:
         raise Failure(problems)
     version = design_version(ds_dir)
-    changelog_entry(ds_dir, version)
+    try:
+        changelog_entry(ds_dir, version)
+    except Failure as missing:
+        if release:
+            raise
+        for problem in missing.problems:
+            notify(Finding(problem.where, f"{problem.message}; build fails without it", problem.hint, level="warning"))
     brand = find_brand(ds_dir, config)
     fonts = brand_fonts(brand)
     resolver = (ds_dir / config["resolver"]).resolve()
@@ -1426,7 +1415,7 @@ def analyse(ds_dir, workdir):
                                f"resolver file, or point resolver in {CONFIG} to it")])
     files = resolver_files(resolver)
     problems = brand_set_problems(files, config, brand)
-    problems += brand_modifier_problems(files, repository_root(ds_dir, config))
+    problems += brand_modifier_problems(files, repository_root(ds_dir, config), brand)
     if problems:
         raise Failure(problems)
     resolved = resolve(ds_dir, config, node_modules(ds_dir), workdir)
@@ -1533,6 +1522,8 @@ def css_entries(resolved, media=MEDIA):
                     if any(input[n] != default[n] and (n, input[n]) not in media for n in system):
                         continue
                     queries = tuple(media[n, input[n]] for n in system if input[n] != default[n])
+                    if len(queries) > 1:  # joined by and, which `or` may stand next to only in parentheses
+                        queries = tuple(f"({q})" if " or " in q else q for q in queries)
                     if size == len(names) and not queries:
                         continue  # the :root rule
                     rules.setdefault((at, names, contexts, queries), []).append(
@@ -1557,7 +1548,7 @@ def build_css(ds_dir, config, resolved, modules, workdir):
         if e["include"] is not None:
             e["include"] = [i for i in e["include"] if i in ids]
     entries = [e for e in entries if e["include"] is None or e["include"]]
-    prefix = config.get("prefix", {}).get("css", "ds")
+    prefix = config.get("cssPrefix", "ds")
     deprecated = {i: f"Deprecated: {note}" if note else "Deprecated."
                   for i, note in deprecations(resolved).items()}
     default = next(p for p in resolved["permutations"] if p["input"] == entries[0]["input"])
@@ -1717,7 +1708,7 @@ def build_catalog(config, version, resolved, report, fonts):
     """A static page: colour roles per permutation, the contrast matrix and the type specimen in
     the brand fonts the release ships."""
     e = html.escape
-    title = config.get("title", config["name"])
+    title = config.get("name", config["release"])
     perms = resolved["permutations"]
     default = {n: m["default"] for n, m in resolved["modifiers"].items()}
     out = [
@@ -1814,22 +1805,19 @@ CHANGELOG = "CHANGELOG.md"  # Keep a Changelog 1.1.0, next to VERSION
 
 
 def changelog_entry(ds_dir, version):
-    """The section of `version` in CHANGELOG.md next to VERSION (spec/releases.md of
-    common: the release notes of a version are its section of the changelog)."""
+    """The section of `version` in CHANGELOG.md next to VERSION (spec/releases.md of common: the
+    release notes of a version are its section of the changelog)."""
     path = ds_dir / CHANGELOG
     if not path.is_file():
         raise Failure([Finding(CHANGELOG, f"no {CHANGELOG} next to VERSION", f"add {CHANGELOG} "
                                f"(Keep a Changelog 1.1.0) with a section ## [{version}] for the "
                                "release in VERSION")])
-    lines = path.read_text(encoding="utf-8").splitlines()
-    heading = re.compile(rf"## \[?v?{re.escape(version)}\]?(\s.*)?")
-    start = next((n for n, line in enumerate(lines) if heading.fullmatch(line.strip())), None)
-    if start is None:
+    section = oc_tools.changelog_section(path.read_text(encoding="utf-8"), version)
+    if section is None:
         raise Failure([Finding(CHANGELOG, f"has no entry for VERSION {version}", f"add a section "
                                f"## [{version}] to {CHANGELOG} with the changes of the release, "
                                "or set VERSION to the release it describes")])
-    end = next((n for n in range(start + 1, len(lines)) if lines[n].startswith("## ")), len(lines))
-    return "\n".join(lines[start:end])
+    return section
 
 
 breaking = oc_tools.breaking  # a higher major, or a higher minor below 1.0.0
@@ -1950,10 +1938,10 @@ def base_version():
 
 
 def build_dist(ds_dir, dist, workdir):
-    config, version, resolved, report, fonts, brand = analyse(ds_dir, workdir)
+    config, version, resolved, report, fonts, brand = analyse(ds_dir, workdir, release=True)
     outputs = set(config["outputs"])
     tokens = {
-        "name": config["name"], "version": version,
+        "name": config["release"], "version": version,
         "modifiers": resolved["modifiers"],
         "systemSettings": settings_of(config, resolved["modifiers"]),
         "permutations": resolved["permutations"],
@@ -1990,7 +1978,7 @@ def build_dist(ds_dir, dist, workdir):
     if "catalog" in outputs:
         write(dist / OUTPUTS["catalog"], build_catalog(config, version, resolved, report, fonts))
     standard = {"name": STANDARD, "version": base_version()}
-    manifest = oc_release.write_manifest(dist, config["name"], version, standard=standard)
+    manifest = oc_release.write_manifest(dist, config["release"], version, standard=standard)
     problems = manifest_problems(manifest)
     if problems:
         raise Failure(problems)
@@ -2000,7 +1988,7 @@ def build_dist(ds_dir, dist, workdir):
 def out_problem(ds_dir, config, out):
     """Why build may not write to out: a foreign folder (oc_release.replace_problem), or a folder
     that is, contains or lies inside the design system's sources, the brand release or the base."""
-    problem = oc_release.replace_problem(out, config["name"])
+    problem = oc_release.replace_problem(out, config["release"])
     if problem:
         return Finding(out, problem, "pass --out to a missing or empty folder, or to an earlier "
                        "release of this design system")
@@ -2038,10 +2026,10 @@ def differences(expected, actual):
 # --- init ---------------------------------------------------------------------------------------
 
 PLACEHOLDER = "Placeholder written by ds.py init"
-# What a folder may hold before `init`: version control, vendored releases, the Terrazzo
-# installation; in design/ of a product also the embedded brand and the VERSION and CHANGELOG.md
+# What a folder may hold before `init`: version control, vendored releases with vendir's files, the
+# Terrazzo installation; in design/ of a product also the embedded brand and the VERSION and CHANGELOG.md
 # it shares.
-INIT_IGNORED = {".git", "external", DS_TOOLS}
+INIT_IGNORED = {".git", "external", "vendir.yml", "vendir.lock.yml", DS_TOOLS}
 INIT_IGNORED_EMBEDDED = {"brand", "VERSION", CHANGELOG}
 # The semantic colour tokens of a new design system: (token, source, description). A source
 # `color.…` is read per context; the brand roles (spec/colour.md of brand-base) come with their
@@ -2274,7 +2262,7 @@ def init_changelog(ds_dir):
         "  design-system-base).\n")
 
 
-def init_agents(repository, design, title):
+def init_agents(repository, design, name):
     """Writes AGENTS.md with a section Commands for the design system, or appends the section to
     an AGENTS.md without one; returns whether it wrote. `design` is design/ of a product for an
     embedded design system, else None."""
@@ -2296,7 +2284,7 @@ def init_agents(repository, design, title):
     ]) + "\n"
     agents = repository / "AGENTS.md"
     if not agents.is_file():
-        write(agents, f"# AGENTS.md – {repository.name}\n\n{title}: semantic tokens on the brand "
+        write(agents, f"# AGENTS.md – {repository.name}\n\n{name}: semantic tokens on the brand "
               "release, built with design-system-base.\n\n" + section)
         return True
     text = agents.read_text(encoding="utf-8")
@@ -2311,7 +2299,7 @@ def init_agents(repository, design, title):
     return True
 
 
-def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None,
+def init(ds_dir, embedded=False, release=None, name=None, brand=None, licence=None,
          copyright=None, force=False, dark=False):
     """Writes a minimal design system into ds_dir that `check` and `build` pass at once against
     the vendored brand release; never replaces a file. Returns (written, kept) paths."""
@@ -2332,10 +2320,12 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     check_base()
     root, manifest, contexts, starters = init_brand(ds_dir, embedded, brand, dark)
     owner = manifest["name"].split("/")[0]
-    name = name or f"{owner}/{ds_dir.parent.name if embedded else 'design-system'}"
-    if not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+", name):
-        raise Usage(f"--name {name!r} is not a release name <owner>/<repository>")
-    brand_name = manifest["brand"]["name"]
+    if name and not release and RELEASE_NAME.fullmatch(name):
+        raise Usage(f"--name is the display name; the name of the release is --release {name}")
+    release = release or f"{owner}/{ds_dir.parent.name if embedded else 'design-system'}"
+    if not RELEASE_NAME.fullmatch(release):
+        raise Usage(f"--release {release!r} is not a release name <owner>/<repository>")
+    name = name or f"{manifest['brand']['name']} design system"
     if not copyright_ok(copyright):
         raise Usage("--copyright must be one non-blank line, such as 2026 Example Co")
     slug = manifest["brand"]["slug"] if SEGMENT.fullmatch(manifest["brand"]["slug"]) else "tokens"
@@ -2347,7 +2337,7 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     repository = ds_dir.parent if embedded else ds_dir
     ref = lambda path: {"$ref": posix_relpath(path, resolver.parent)}
     resolver_data = {
-        "name": title or f"{brand_name} design system",
+        "name": name,
         "version": "2025.10",
         "description": "Modes of the design system; the default context of every modifier comes "
                        "first.",
@@ -2366,8 +2356,8 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     }
     config = {
         "$schema": "https://openconventions.github.io/design-system-base/schemas/v1/config.schema.json",
+        "release": release,
         "name": name,
-        "title": title or f"{brand_name} design system",
         "licence": licence,
         "copyright": copyright,
         "placement": "embedded" if embedded else "separate",
@@ -2401,7 +2391,7 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     script = ds_dir / "scripts" / "release"  # an embedded design system is released with its product
     if not embedded:
         files[script] = oc_publish.script("external/design-system-base/tools/oc_publish.py",
-                                          config["title"])
+                                          name)
     text = licence_text(ds_dir, {"licence": licence, "placement": config["placement"]})
     known = [BASE / "LICENSES" / f"{licence}.txt", root / "LICENSES" / f"{licence}.txt"]
     source = next((k for k in known if k.is_file()), None)
@@ -2414,8 +2404,8 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     # base's when it is vendored there, are copied next to the design system's.
     releases = [root] + ([BASE] if (BASE / oc_release.MANIFEST).is_file()
                          and BASE.is_relative_to(repository) else [])
-    for release in releases:
-        for path in sorted((release / "LICENSES").glob("*.txt")):
+    for folder in releases:
+        for path in sorted((folder / "LICENSES").glob("*.txt")):
             files.setdefault(repository / "LICENSES" / path.name, path.read_text(encoding="utf-8"))
     paths = "**" if not embedded else sorted(
         posix_relpath(f, ds_dir) for f in files if f.is_relative_to(ds_dir)) + [".gitignore", "REUSE.toml"]
@@ -2441,7 +2431,7 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
         with ignore.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(("\n" if lines and lines[-1] else "") + f"{DS_TOOLS}/\n")
         written.append(ignore)
-    if init_agents(repository, ds_dir if embedded else None, config["title"]):
+    if init_agents(repository, ds_dir if embedded else None, name):
         written.append(repository / "AGENTS.md")
     for path in kept:
         notify(Finding(path, "exists and was kept", level="note"))
@@ -2480,9 +2470,9 @@ def parser_for():
                     "the vendored brand release that check and build pass at once; never replaces "
                     "a file.")
     first.add_argument("--licence", required=True, help="SPDX identifier or LicenseRef-…")
-    first.add_argument("--name", help="release name <owner>/<repository>; default: the brand's "
+    first.add_argument("--release", help="release name <owner>/<repository>; default: the brand's "
                        "owner with design-system (separate) or the product's folder (embedded)")
-    first.add_argument("--title", help="display name; default: <brand name> design system")
+    first.add_argument("--name", help="display name; default: <brand name> design system")
     first.add_argument("--brand", help="the vendored brand release; default: external/brand/ "
                        "(separate) or ../dist/brand/ (embedded)")
     first.add_argument("--copyright", required=True, help="SPDX-FileCopyrightText of the "
@@ -2517,7 +2507,7 @@ def parser_for():
 def run_command(args, ds_dir):
     """Runs one command; returns its text output, raises Failure or Usage."""
     if args.command == "init":
-        written, kept = init(ds_dir, args.embedded, args.name, args.title, args.brand,
+        written, kept = init(ds_dir, args.embedded, args.release, args.name, args.brand,
                              args.licence, args.copyright, args.force, args.dark)
         if _COLLECTED is not None:  # the text output lists them below
             notify(Finding(ds_dir, f"wrote {len(written)} file(s): "
@@ -2534,7 +2524,7 @@ def run_command(args, ds_dir):
         workdir = Path(tmp)
         if args.command == "check":
             config, _, resolved, contrasts, _, _ = analyse(ds_dir, workdir)
-            return (f"check: {config['name']}: {len(resolved['permutations'])} permutation(s), "
+            return (f"check: {config['release']}: {len(resolved['permutations'])} permutation(s), "
                     f"{len(contrasts['pairs'])} contrast pair(s): ok")
         config = load_config(ds_dir)
         # --out is relative to the caller's folder; ds.py never changes it.
@@ -2585,8 +2575,8 @@ def main(argv=None):
     if Draft202012Validator is None:
         _COLLECTED = None
         missing = Finding("jsonschema", "jsonschema 4.18 or later (with referencing) is not "
-                          "installed", "enter the dev shell, or install the Python package "
-                          "jsonschema 4.18 or later")
+                          "installed", "enter the dev shell, or install it into a virtual "
+                          "environment: `pip install 'jsonschema>=4.18'`")
         print(findings_json(args.command, args.ds_dir, [missing]) if args.json else missing.as_text(),
               end="" if args.json else "\n", file=sys.stdout if args.json else sys.stderr)
         return 2
