@@ -6,8 +6,8 @@
   ],
   "files": {
     "CHANGELOG.md": {
-      "sha256": "d1fa0fe16e54803be87fad25f2f8178367b87c2e5a8237773e9bbdf59308184b",
-      "bytes": 5318
+      "sha256": "6b4551832cff15d35edd9ce759b97acac57c3289beb2192aa821798a5b0c3910",
+      "bytes": 5950
     },
     "LICENSES/Apache-2.0.txt": {
       "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
@@ -26,12 +26,12 @@
       "bytes": 6
     },
     "docs/reference-tool.md": {
-      "sha256": "87634642d466ab6023bc161af58c6d2c10feca6345d30da30acb921020cc2f15",
-      "bytes": 7613
+      "sha256": "40626c0ba44c10224b5ae087b7e15c8b89b2e31bcde1d50f1297c963367968a2",
+      "bytes": 7647
     },
     "docs/translation.md": {
-      "sha256": "07cf89e162e4b0c17ae61bcec388a19e2d7e8f57f5fecfecee8e1269a61611c3",
-      "bytes": 5756
+      "sha256": "c24f8e8824219af395badb23d6a43e5bf0a6201f889c7d8722e5158a4cd1e689",
+      "bytes": 5786
     },
     "nix/terrazzo.nix": {
       "sha256": "8dd178e1007f4c9331262e19687a79a6ea81cdd2a68cfaa64e60437bb9d695b2",
@@ -94,8 +94,8 @@
       "bytes": 3597
     },
     "spec/modes.md": {
-      "sha256": "e263df9c1ddaafd2a244f9787d5a1a1e4503fd34590da7655bb011e12be87d5e",
-      "bytes": 7316
+      "sha256": "944f5c75b77db7a30742aca745e64a19955935b1cc1ec14281d002e3ff447215",
+      "bytes": 7317
     },
     "spec/outputs.md": {
       "sha256": "21f04b0da7ae5b034bfe79d3d922c2b2b185e5c358c391743ec6420bdc367c12",

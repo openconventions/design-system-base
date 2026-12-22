@@ -50,5 +50,9 @@ releases](spec/checks.md#supported-brand-releases)).
 - Requirements are outcomes (modes switch by selector and system setting), not techniques of one
   converter. How `ds.py` behaves (its limits, mechanics and command lines) goes into
   `docs/reference-tool.md`, not into `spec/` (decision 0031 of the project handbook).
+- The pages for people follow
+  [the look of our pages](https://github.com/openconventions/handbook/blob/main/docs/look.md):
+  the head of a README, its sections and the emojis. `vendir sync` copies the logo from a release of
+  `brand` into `external/brand/`; never edit it. It stays out of `dist/`.
 - Every change goes into `CHANGELOG.md` under "Unreleased".
 - Commit, push, tag and publish only on the operator's explicit instruction.

@@ -1,4 +1,4 @@
-# The reference tool: ds.py
+# 🧰 The reference tool: ds.py
 
 `tools/ds.py` is the reference tool of the design-system specification, shipped in every
 release of design-system-base. This document describes how it behaves. What a design system, its
@@ -13,7 +13,7 @@ findings model and its output, the WCAG contrast ratio (the same as `brand.py` c
 `REUSE.toml`, SemVer and the comparison of a rebuild come from `oc_tools.py` of common, which ships
 in `tools/` next to `ds.py` and `oc_release.py`.
 
-## Command lines
+## 💻 Command lines
 
 ```sh
 python3 external/design-system-base/tools/ds.py init . --licence LicenseRef-Example-Co \
@@ -32,7 +32,7 @@ indented `hint:`), or with `--json` as one JSON object; the release ships the fi
 platform; `ds.py` finds `npm` and `node` on `PATH` (also `npm.cmd` on Windows) and passes file URLs
 to Terrazzo.
 
-## Terrazzo
+## 🔧 Terrazzo
 
 `ds.py` takes the pinned Terrazzo from the first of these places that has one, and refuses one
 whose Terrazzo packages have other versions than the pinned ones:
@@ -73,7 +73,7 @@ in
 
 The dev shell of design-system-base sets `DS_NODE_MODULES` the same way.
 
-## install
+## 📥 install
 
 `install` copies `package.json` and `package-lock.json` of the base into `.ds-tools/` of the design
 system and runs `npm ci --ignore-scripts` there, so neither the vendored base nor a product's own
@@ -82,7 +82,7 @@ system and runs `npm ci --ignore-scripts` there, so neither the vendored base no
 `.ds-tools/`, never one further up, and refuses a `.ds-tools/` whose package files differ from the
 base's or whose Terrazzo packages have other versions than the pinned ones.
 
-## init
+## 🚀 init
 
 `init` writes a minimal design system with the given `--licence` and `--copyright` on the vendored
 brand release (`--brand`, by default `external/brand/`, or `../dist/brand/` with `--embedded`) that
@@ -100,7 +100,7 @@ section "Commands" in `AGENTS.md`
 more than `external/` (and, embedded, `brand/`, `VERSION` and `CHANGELOG.md`) unless `--force` adds
 the missing files only.
 
-## check and build
+## ✅ check and build
 
 `check` verifies the vendored base against its manifest and runs every check of
 [checks](../spec/checks.md); `build` runs them and writes the release with `manifest.json` and
@@ -118,7 +118,7 @@ the missing files only.
 - `build` replaces only a missing or empty folder or an earlier release of the same name, and
   never one that is, contains or lies inside the sources, the brand release or the base.
 
-## CSS
+## 🎨 CSS
 
 `ds.py` writes the rules of `css/tokens.css` with `:where()`, so they carry no specificity and a
 product's own `:root` overrides win. The first rule holds every token; after it, each group of

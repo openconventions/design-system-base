@@ -1,4 +1,4 @@
-# Translation to other systems
+# 🧩 Translation to other systems
 
 Names of widely used systems and the tokens of [vocabulary v1](../spec/vocabulary.md) that mean
 the same, for a design system that moves from one of them or a product that keeps its framework's
@@ -9,7 +9,7 @@ for. The values stay the organisation's.
 A name of this kind belongs on the product's side, pointing at the release, such as
 `--primary: var(--ds-action-default)`; the release itself keeps the vocabulary.
 
-## shadcn/ui
+## 🧩 shadcn/ui
 
 The CSS variables of [shadcn/ui](https://ui.shadcn.com/docs/theming), each with a
 `-foreground` partner for what sits on it.
@@ -31,7 +31,7 @@ The CSS variables of [shadcn/ui](https://ui.shadcn.com/docs/theming), each with 
 | `--sidebar-*` | the same roles under an own `x-` role, or the plain roles | |
 | `--radius` | `radius.control` | shadcn/ui derives the others from it; give `radius.item`, `radius.panel` and `radius.overlay` their own values |
 
-## Material 3
+## 🧩 Material 3
 
 The colour roles of [Material Design 3](https://m3.material.io/styles/color/roles), written as
 in its CSS custom properties (`--md-sys-color-<role>`).
@@ -52,7 +52,7 @@ in its CSS custom properties (`--md-sys-color-<role>`).
 | shape `corner-*` | `radius.item`, `radius.control`, `radius.panel`, `radius.overlay`, `radius.full` | by use |
 | motion `duration-*`, `easing-*` | `duration.*`, `easing.standard`, `easing.emphasized` | |
 
-## Tailwind CSS
+## 🧩 Tailwind CSS
 
 [Tailwind CSS v4](https://tailwindcss.com/docs/theme) has theme namespaces, not roles; a product
 points them at the release ([products](../spec/products.md#tailwind-css-v4)).
@@ -70,7 +70,7 @@ points them at the release ([products](../spec/products.md#tailwind-css-v4)).
 The default palette of Tailwind (`slate-500`, `blue-600` …) are primitives: they belong to the
 brand's palette or the design system's `color` primitives, never to a product's classes.
 
-## Radix Colors
+## 🎨 Radix Colors
 
 The twelve steps of a [Radix Colors](https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale)
 scale have a use each; they map to roles of the intent (or of `neutral` for the grey scale).
@@ -83,7 +83,7 @@ scale have a use each; they map to roles of the intent (or of `neutral` for the 
 | 9, 10 | solid background, its hover | `<intent>.default`, `<intent>.hover` |
 | 11, 12 | text: low and high contrast | `<intent>.text`, `content.default` |
 
-## Selected
+## 💡 Selected
 
 Systems use one word for two things. A selected item in the action colour, such as a chosen tab or
 a selected chip, is `action.subtle` with `action.subtle.text`; a selected row or item in a neutral

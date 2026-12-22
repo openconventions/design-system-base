@@ -1,114 +1,94 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)"
+    srcset="external/brand/logo/svg/open-conventions-logo-horizontal-color-on-dark.svg">
+  <img alt="Open Conventions" width="340"
+    src="external/brand/logo/svg/open-conventions-logo-horizontal-color-on-light.svg">
+</picture>
+
 # design-system-base
 
-A design system between a brand and its products, for organisations whose products share
-colours, type, spacing and modes such as light and dark. Part of
-[Open Conventions][open-conventions]: shared, versioned conventions for handbooks, brands and
-design systems.
+**One set of design tokens between your brand and your products.**<br>
+For organisations whose products share colours, type, spacing and modes such as light and dark.
 
-> [!NOTE]
-> Pre-release, draft 0.1.0. Nothing is published yet; links to other Open Conventions
-> repositories work once they are.
+[Quick start](#-quick-start) ·
+[Documentation](#-documentation) ·
+[Example][examples] ·
+[Open&nbsp;Conventions][open-conventions]
 
-For any organisation whose work lives in at least one repository: a company with several apps, a
-club with a website and a newsletter, an agency for its clients. It is token-first: tokens are
-named design values in the DTCG format 2025.10, modes come from its resolver module, and products
-keep their own UI components and frameworks. It builds on a brand release of brand-base, in a
-[supported version](spec/checks.md#supported-brand-releases).
+<sub>Pre-release: formats can still change before 1.0.</sub>
 
-You get:
+</div>
 
-- **One vocabulary**: semantic tokens with shared names, read from the brand's roles, with
-  contrast checked in every mode.
-- **Outputs that switch modes**: CSS variables that switch by attribute and system setting, and
-  flat values (`ts/tokens.ts`) for platforms without CSS, such as React Native or e-mail.
-- **A release for products**: the tokens, base styles and interaction contracts, the brand's fonts
-  with their licences and a catalogue page; front-end developers start with
-  [products](spec/products.md).
+## 🌱 What you get
 
-## Quick start
+- **One vocabulary.** Shared names for design tokens, the named values behind a design, in the open
+  DTCG format.
+- **Modes that switch.** Light, dark, high contrast and more, by system setting or attribute.
+- **Checked contrast.** Every mode is tested, not only the default.
+- **One release for products.** CSS variables and the fonts of your brand, and if you want TypeScript
+  values and a catalogue page.
 
-You need: Python 3.11 or later with `jsonschema` 4.18 or later, Node.js 20.12 or later with npm for
-the pinned Terrazzo, and [vendir](https://carvel.dev/vendir/) to vendor releases.
+Products keep their own components and frameworks.
 
-### With an agent
+## 🚀 Quick start
 
-Give your agent the skill [`adopt-open-conventions`][skill] of handbook-base, for example: "Set up
-our design system with the skill adopt-open-conventions." It asks you the decisions that are yours,
-then runs the commands below with `--json` ([findings][tooling]) and proves the result.
+You need a brand release built with [brand-base]. Then give your agent the skill
+[`adopt-open-conventions`][skill] and say:
 
-### By hand
+> Set up our design system with the skill adopt-open-conventions.
 
-1. Get the releases: the `dist/` folder of your brand release, vendored as `external/brand/`, and
-   that of a design-system-base tag, vendored as `external/design-system-base/` (entries in
-   `vendir.yml`, then `vendir sync`; the skill's [design-system reference][skill-ds] has them).
-2. Write a design system that checks and builds at once. The owner chooses the licence: an SPDX
-   identifier, or `LicenseRef-<name>` for own terms. `--embedded` writes into `design/` of the one
-   product that uses it. What `init` writes is in [its documentation](docs/reference-tool.md#init).
+It asks for the decisions that are yours, sets up the rest and proves the result.
 
-   ```sh
-   python3 external/design-system-base/tools/ds.py init . --licence <id> --copyright "<year> <holder>"
-   python3 external/design-system-base/tools/ds.py install .    # Terrazzo; the only step that needs network
-   ```
+You would rather do it yourself? Follow the [quick start by hand](docs/quick-start.md).
 
-3. Add the tokens the products need to `src/semantic.tokens.json` and the modes to `src/modes/`,
-   replace the licence placeholder in `LICENSES/` and describe the release in `CHANGELOG.md`.
-4. Check until it reports no error or warning (each finding says what to change), then build the
-   release into `dist/`:
+## 🧭 How it works
 
-   ```sh
-   python3 external/design-system-base/tools/ds.py check .
-   python3 external/design-system-base/tools/ds.py build .
-   ```
+1. Your design system reads colours and fonts from your brand release.
+2. You add the tokens your products need, and the modes that change them.
+3. The tool `ds.py` checks them and builds one release.
+4. Products keep an unchanged, checked copy of that release and use its tokens.
 
-## What you can adapt
+## 🔧 Make it yours
 
-- The roles of the [vocabulary](spec/vocabulary.md) you need, and own names with `x-`, each listed
-  with a reason in `extensions.md`.
-- Further [modes](spec/modes.md): `contrast`, `motion`, `density`, `brand`, `platform` and own
-  modifiers.
-- Further [outputs](spec/outputs.md) (`ts`, `catalog`), the contrast level `AAA`, an own minimum per
-  contrast pair and the CSS `prefix`.
-- `$deprecated` on tokens before a major version removes them, and a name map for a first migration
-  ([versions](spec/checks.md#versions)).
+- **Choose** the roles you need from the vocabulary, and add own ones that start with `x-`.
+- **Add** modes for contrast, motion, density, brand or platform.
+- **Tighten** the contrast to level AAA, or per pair of colours.
+- **Rename** safely: mark a token as deprecated before a major version removes it.
 
-Each place with its document: [extension model](spec/README.md#extension-model).
+The [extension model](spec/README.md#extension-model) names the place for each.
 
-## Documentation
+## 📖 Documentation
 
 | I want to … | Read |
 | --- | --- |
-| find every document, and where a design system can extend this base | [spec/README.md](spec/README.md) |
-| know what a design system must define | [spec/contents.md](spec/contents.md) |
-| name a token or add an own role | [spec/vocabulary.md](spec/vocabulary.md), as data in [vocabulary/v1.json](vocabulary/v1.json) |
-| add light, dark, high contrast or a tenant accent | [spec/modes.md](spec/modes.md) |
-| know which files products get | [spec/outputs.md](spec/outputs.md) |
-| know what the checks and version numbers mean | [spec/checks.md](spec/checks.md) |
-| use the tokens in a product | [spec/products.md](spec/products.md) |
-| look up the commands, options and mechanics of `ds.py`, or a term | [docs/reference-tool.md](docs/reference-tool.md), the [glossary][glossary] |
+| find every document | [Specification](spec/README.md) |
+| know what a design system defines | [Contents](spec/contents.md) |
+| name a token or add a role | [Vocabulary](spec/vocabulary.md) |
+| add dark, high contrast or a tenant accent | [Modes](spec/modes.md) |
+| know which files products get | [Outputs](spec/outputs.md) |
+| use the tokens in a product | [Products](spec/products.md) |
+| understand checks and versions | [Checks](spec/checks.md) |
+| move from another system's names | [Translation](docs/translation.md) |
+| look up a command | [`ds.py`](docs/reference-tool.md) |
+| look up a term | [Glossary][glossary] |
 
-## Example
+The tests contain a complete [example design system](tests/fixtures/example-co/).
 
-A complete example is the fictional Example Co in
-[`tests/fixtures/example-co/`](tests/fixtures/example-co/design-system.json); it uses every base in
-[examples][examples].
+## 🤝 Contribute
 
-## Working on this repository
+`scripts/check` is the gate and `scripts/build` rebuilds `dist/`, both in the Nix dev shell. Start
+with [how to contribute][contributing] and [AGENTS.md](AGENTS.md).
 
-Inside the dev shell (`nix develop` or direnv), `scripts/check` is the gate and `scripts/build`
-rebuilds `dist/`, the release that design systems vendor. The rules for people and agents, and how
-this repository vendors common and brand-base, are in [AGENTS.md](AGENTS.md); how to contribute is
-in [CONTRIBUTING][contributing].
+## 📜 Licence
 
-## Licence
-
-Code and schemas: Apache-2.0. Specification, vocabulary and documentation: CC BY 4.0.
-See [`REUSE.toml`](REUSE.toml) and [`LICENSES/`](LICENSES/); every release carries its licence
-texts and a `REUSE.toml` of its own.
+Code and schemas: Apache-2.0. Specification, vocabulary and documentation: CC BY 4.0. The logo keeps
+[its own terms](LICENSES/LicenseRef-OpenConventions-Brand.txt). Details: [`REUSE.toml`](REUSE.toml).
 
 [open-conventions]: https://github.com/openconventions
 [examples]: https://github.com/openconventions/examples
+[brand-base]: https://github.com/openconventions/brand-base
 [contributing]: https://github.com/openconventions/.github/blob/main/CONTRIBUTING.md
 [skill]: https://github.com/openconventions/handbook-base/tree/main/skills/adopt-open-conventions
-[skill-ds]: https://github.com/openconventions/handbook-base/blob/main/skills/adopt-open-conventions/references/design-system.md
-[tooling]: external/common/spec/tooling.md
 [glossary]: external/common/spec/glossary.md
