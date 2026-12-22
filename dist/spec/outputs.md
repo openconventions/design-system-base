@@ -31,8 +31,8 @@ read variables. Platform differences go through the `platform` modifier, not thr
 <!-- validate: config.schema.json -->
 ```json
 {
-  "name": "example-co/design-system",
-  "title": "Example Co design system",
+  "release": "example-co/design-system",
+  "name": "Example Co design system",
   "licence": "LicenseRef-Example-Co",
   "copyright": "2026 Example Co",
   "placement": "separate",
@@ -50,10 +50,10 @@ read variables. Platform differences go through the `platform` modifier, not thr
 }
 ```
 
-- `name` is the release name `<owner>/<repository>` used in the manifest; `title` the display
-  name.
-- `placement` is `separate` (default) or `embedded` ([placement](#placement)). Its old name
-  `profile` is still read, with a warning to rename it; both at once are an error.
+- `release` is the release name `<owner>/<repository>` used in the manifest; `name` the display
+  name, by default the release name; `cssPrefix` the [prefix of the CSS
+  variables](products.md#the-prefix), by default `ds`.
+- `placement` is `separate` (default) or `embedded` ([placement](#placement)).
 - `licence` is the licence of the release, one SPDX licence identifier or `LicenseRef-…` (no
   expression); its text is `LICENSES/<licence>.txt` of the design system's repository (the
   product's root for an embedded design system). `copyright` is the release's

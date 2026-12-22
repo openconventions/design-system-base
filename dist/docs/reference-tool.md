@@ -7,7 +7,7 @@ implementation may differ wherever this document goes beyond it.
 
 It needs Python 3.11 or later with `jsonschema` 4.18 or later, and Node.js 20.12 or later for
 Terrazzo, which the base pins in `package.json` and `package-lock.json`, with npm to install it or
-Nix to build it. Findings, `--json` and
+Nix to build it; it names what is missing and how to install it. Findings, `--json` and
 the exit codes follow the [tooling contract](../spec/common/tooling.md) of common. The
 findings model and its output, the WCAG contrast ratio (the same as `brand.py` computes),
 `REUSE.toml`, SemVer and the comparison of a rebuild come from `oc_tools.py` of common, which ships
@@ -96,8 +96,10 @@ organisation to change), `CHANGELOG.md` with an entry for `VERSION`, `extensions
 texts in `LICENSES/` (a placeholder for a text it does not ship, which `check` warns about),
 `REUSE.toml`, `.gitignore`, `.gitattributes` (LF line endings, releases and licence texts as they
 are) and a section "Commands" in `AGENTS.md` (written, or appended to one without it), and for a
-separate design system `scripts/release`. It never replaces a file and refuses a folder that holds
-more than `external/` (and, embedded, `brand/`, `VERSION` and `CHANGELOG.md`) unless `--force` adds
+separate design system `scripts/release`. `--release` is the name of the release
+(`<owner>/<repository>`, by default with the brand's owner) and `--name` the display name. It never
+replaces a file and refuses a folder that holds more than `.git`, `external/`, `vendir.yml` and
+`vendir.lock.yml` (and, embedded, `brand/`, `VERSION` and `CHANGELOG.md`) unless `--force` adds
 the missing files only.
 
 ## ✅ check and build

@@ -425,11 +425,11 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / "src" / "example.resolver.json", lambda r: r["modifiers"]["brand"].update(
             contexts={"example": [{"$ref": "../external/brand/tokens/tokens.json"}], "example-night": [
                 {"$ref": "../external/brand-night/tokens/tokens.json"}]}))
-        rerelease(night, lambda m: m["standard"].update(version="0.4.0"))
+        rerelease(night, lambda m: m["standard"].update(version="99.0.0"))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("error: external/brand-night/: manifest.json: built with brand-base 0.4.0; "
-                      "this release of design-system-base supports brand-base >=0.1.0 <0.4.0", err)
+        self.assertIn("error: external/brand-night/: manifest.json: built with brand-base 99.0.0, a "
+                      "newer major version", err)
         self.assertNotIn("error: external/brand/:", err, "the main brand release passes")
         rerelease(night, lambda m: (m["standard"].update(version="0.1.0"), m["usage"].clear()))
         code, _, err = run("check", ds_dir)
@@ -462,13 +462,12 @@ class Pipeline(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", side_effect=AssertionError("network")):
             self.assertEqual(ds.brand_manifest_problems(manifest), [])
             problems = ds.brand_manifest_problems({**manifest, "usage": {}, "brand": {
-                "slug": "Example", "name": "Example Co", "cssPrefix": "ex", "x-own": 1}})
+                "slug": "Example", "name": "Example Co", "cssPrefix": "ex"}})
         self.assertEqual(
             [p.message for p in problems],
-            ["brand: Additional properties are not allowed ('x-own' was unexpected)",
-             "brand/slug: 'Example' does not match '^[a-z0-9]+(-[a-z0-9]+)*$'",
+            ["brand/slug: 'Example' does not match '^[a-z0-9]+(-[a-z0-9]+)*$'",
              "usage: 'onLight' is a required property"])
-        self.assertIn("manifest schema of brand-base >=0.1.0 <0.4.0", problems[0].hint)
+        self.assertIn("manifest schema of brand-base (schemas/", problems[0].hint)
         # The fields common requires come through the schema of brand-base.
         self.assertIn("(root): 'version' is a required property", [
             p.message for p in ds.brand_manifest_problems(
@@ -488,44 +487,37 @@ class Pipeline(unittest.TestCase):
         self.assertIn("error: jsonschema: jsonschema 4.18 or later (with referencing) is not "
                       "installed\n  hint: enter the dev shell", err)
 
-    def test_the_brand_release_names_a_supported_version_of_brand_base(self):
-        low, high = ds.BRAND_BASE_VERSIONS
-        self.assertEqual(ds.brand_base_range(), f">={low} <{high}")
-        for version in ("0.1.0", "0.1.7", "0.2.0-rc.1", "0.2.3", "0.3.0", "0.3.1"):
-            self.assertTrue(ds.brand_base_supported(version), version)
-        for version in ("0.0.9", "0.1.0-rc.1", "0.4.0-rc.1", "0.4.0", "1.0.0", "0.1", None):
-            self.assertFalse(ds.brand_base_supported(version), version)
-        # The specification states the range, and the vendored brand-base lies in it.
-        self.assertIn(f"built with brand-base `{ds.brand_base_range()}`",
-                      " ".join((ROOT / "spec" / "checks.md").read_text().split()))
+    def test_a_brand_of_a_newer_brand_base_is_no_error(self):
         vendored = json.loads((ROOT / "external" / "brand-base" / "manifest.json").read_text())
         self.assertEqual(vendored["name"], ds.BRAND_BASE)
-        self.assertTrue(ds.brand_base_supported(vendored["version"]), vendored["version"])
-        # The minor versions whose manifests the shipped schema reads: up to the one after the
-        # vendored brand-base, or after the next minor once it has been announced (0.2.0 and 0.3.0
-        # only add or loosen fields).
-        major, minor, _ = map(int, (ROOT / "external" / "brand-base" / "VERSION").read_text()
-                              .strip().split("-")[0].split("."))
-        self.assertEqual(low, "0.1.0")
-        self.assertIn(high, (f"{major}.{minor + 1}.0", f"{major}.{minor + 2}.0"))
-        self.assertEqual(vendored["version"], (ROOT / "external" / "brand-base" / "VERSION")
-                         .read_text().strip())
+        self.assertEqual(ds.oc_tools.version_tuple(vendored["version"])[:2], ds.BRAND_BASE_KNOWN,
+                         "the version whose schema this base ships")
+        known = ".".join(map(str, ds.BRAND_BASE_KNOWN))
+        self.assertIn(f"whose schema it ships ({known})", " ".join(
+            (ROOT / "spec" / "checks.md").read_text().split()))
         ds_dir = self.copy()
         brand = ds_dir / "external" / "brand"
-        rebuild = "hint: vendor a release of the brand built with brand-base >=0.1.0 <0.4.0"
-        cases = {  # a newer brand-base may have a design-system-base for it, an older one not
-            "0.4.0": f"{rebuild}, or vendor a release of design-system-base that supports "
-                     "brand-base 0.4.0\n",
-            "0.0.9": f"{rebuild} (build the brand again with that brand-base)\n",
-        }
-        for version, hint in cases.items():
+
+        def unknown(manifest):  # fields of a later brand-base, wherever it adds them
+            manifest["newField"] = {"a": 1}
+            for part in ("brand", "usage", "standard"):
+                manifest[part]["newOptional"] = "x"
+            next(iter(manifest["assets"].values()))["newOptional"] = "x"
+            manifest.setdefault("roles", {"light": ["text"]})["print"] = ["text", "accent"]
+        rerelease(brand, unknown)
+        for version, level in ((f"{known}.9", None), ("0.99.0", "warning"), ("99.0.0", "error")):
             with self.subTest(version):
                 rerelease(brand, lambda m: m["standard"].update(version=version))
-                code, _, err = run("check", ds_dir)
-                self.assertEqual(code, 1)
-                self.assertIn(f"error: external/brand/: manifest.json: built with brand-base "
-                              f"{version}; this release of design-system-base supports brand-base "
-                              ">=0.1.0 <0.4.0\n  " + hint, err)
+                code, out, _ = run("check", ds_dir, "--json")
+                found = [f for f in json.loads(out)["findings"] if "built with brand-base" in f["message"]]
+                self.assertEqual([f["level"] for f in found], [level] if level else [], out)
+                self.assertEqual(code, 1 if level == "error" else 0, out)
+        rerelease(brand, lambda m: m["standard"].update(version="0.99.0"))
+        fresh = Path(self.tmp.name) / "init-newer"
+        shutil.copytree(brand, fresh / "external" / "brand")
+        code, _, err = run("init", fresh, "--licence", "MIT", "--copyright", "2026 Example Co")
+        self.assertEqual(code, 0, err)
+        self.assertIn("warning: external/brand/manifest.json: built with brand-base 0.99.0", err)
         # A version that is no semantic version is the schema's error, not a version of brand-base.
         rerelease(brand, lambda m: m["standard"].update(version="7"))
         code, _, err = run("check", ds_dir)
@@ -679,7 +671,7 @@ class Pipeline(unittest.TestCase):
             "permutations": [{"input": {"density": "compact"}, "tokens": {"text.body": text(14)}},
                              {"input": {"density": "comfortable"}, "tokens": {"text.body": text(16)}}],
         }
-        page = ds.build_catalog({"name": "example-co/design-system"}, "1.0.0", resolved,
+        page = ds.build_catalog({"release": "example-co/design-system"}, "1.0.0", resolved,
                                 {"level": "AA", "pairs": []}, None)
         self.assertIn("Default permutation: density=comfortable.", page)
         self.assertIn('font-family:&quot;Example Sans&quot;, sans-serif;font-size:16px', page)
@@ -768,7 +760,7 @@ class Pipeline(unittest.TestCase):
             "fontFamily": [evil, "sans-serif"], "fontSize": {"value": 16, "unit": "px"},
             "fontWeight": '700"><script>', "lineHeight": 1.5}}
         resolved = {"modifiers": {}, "permutations": [{"input": {}, "tokens": {"text.body": text}}]}
-        page = ds.build_catalog({"name": "example-co/design-system"}, "1.0.0", resolved,
+        page = ds.build_catalog({"release": "example-co/design-system"}, "1.0.0", resolved,
                                 {"level": "AA", "pairs": []}, {"fonts": [{**shipped, "family": evil}]})
         self.assertNotIn("<script>", page)
         self.assertNotIn("</style><", page)
@@ -828,7 +820,7 @@ class Pipeline(unittest.TestCase):
 
     def test_the_vendored_base_release_builds_a_design_system(self):
         consumer, base = self.vendored()
-        edit(consumer / ds.CONFIG, lambda d: d.update(prefix={"css": "ex"}))
+        edit(consumer / ds.CONFIG, lambda d: d.update(cssPrefix="ex"))
         built = self.run_vendored(base, "build", consumer, "--out", consumer / "dist")
         self.assertEqual(built.returncode, 0, built.stderr)
         self.assertIn("--ex-content-default:", (consumer / "dist" / "css" / "tokens.css").read_text())
@@ -1248,8 +1240,25 @@ class Pipeline(unittest.TestCase):
 
     def test_a_platform_context_may_follow_a_system_setting(self):
         modifiers = {"platform": {"contexts": ["web", "touch"], "default": "web"}}
-        config = {"systemSettings": {"platform": {"touch": "(pointer: coarse)"}}}
+        touch = "(pointer: coarse) or (width < 40rem)"
+        config = {"systemSettings": {"platform": {"touch": touch}}}
         self.assertEqual(ds.system_setting_problems(config, modifiers, VOCABULARY), [])
+        # In the CSS, a condition with `or` keeps its meaning next to another system setting.
+        value = lambda n: {"$type": "dimension", "$value": {"value": n, "unit": "px"}}
+        entries, _ = ds.css_entries({
+            "modifiers": {**modifiers, "contrast": {"contexts": ["standard", "high"], "default": "standard"}},
+            "permutations": [{"input": {"platform": p, "contrast": c}, "tokens": {
+                "size.target-min": value(24 + 20 * (p == "touch") + 4 * (c == "high"))}}
+                for p in ("web", "touch") for c in ("standard", "high")]}, ds.system_settings(config))
+        media = [" and ".join(e["media"]) for e in entries]
+        self.assertIn(touch, media)
+        self.assertIn(f"({touch}) and (prefers-contrast: more)", media)
+        schema = json.loads((ROOT / "schemas/v1/config.schema.json").read_text())
+        pattern = schema["properties"]["systemSettings"]["additionalProperties"]["additionalProperties"]["pattern"]
+        for good in (touch, "(prefers-contrast: more) and (prefers-color-scheme: dark)", "(width >= 40.5rem)"):
+            self.assertRegex(good, pattern)
+        for bad in ("(a: b), (c: d)", "(a: b) and (c: d) or (e: f)", "(a: b) and", "screen", "(a: b){}"):
+            self.assertNotRegex(bad, pattern)
         config = {"systemSettings": {"platform": {"web": "(pointer: fine)"}}}
         self.assertEqual([p.message for p in ds.system_setting_problems(config, modifiers, VOCABULARY)],
                          ["the default context needs no system setting"])
@@ -1278,20 +1287,43 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn(f"build: {ds_dir / 'dist'}:", out)
 
-    def test_profile_is_the_old_name_of_placement(self):
+    def test_old_field_names_are_one_error_with_the_new_lines(self):
         ds_dir = self.copy()
-        edit(ds_dir / ds.CONFIG, lambda d: (d.pop("placement"), d.update(profile="separate")))
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(
+            name=d.pop("release"), title=d.pop("name"), prefix={"css": "shop"}))
         code, out, _ = run("check", ds_dir, "--json")
-        self.assertEqual(code, 0, out)
-        found = [f for f in json.loads(out)["findings"] if f["where"] == "design-system.json#/profile"]
-        self.assertEqual([f["level"] for f in found], ["warning"])
-        self.assertIn("rename the field profile to placement", found[0]["hint"])
-        self.assertEqual(ds.placement({"profile": "embedded"}), "embedded")
-        self.assertEqual(ds.placement({}), "separate")
-        edit(ds_dir / ds.CONFIG, lambda d: d.update(placement="separate"))
+        self.assertEqual(code, 1)
+        self.assertEqual([(f["message"], f["hint"]) for f in json.loads(out)["findings"]], [(
+            "name and title and prefix: old field names, from before 0.5.0",
+            'write "release": "example-co/design-system", "name": "Example Co design system", '
+            '"cssPrefix": "shop" instead of name and title and prefix')])
+        edit(ds_dir / ds.CONFIG, lambda d: (d.update(release=d["name"], name=d.pop("title"), cssPrefix="shop"),
+                                            d.pop("prefix")))
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("--shop-content-default:", (ds_dir / "dist/css/tokens.css").read_text())
+        edit(ds_dir / ds.CONFIG, lambda d: (d.pop("placement"), d.update(profile="separate")))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("profile is the old name of placement; set only placement", err)
+        self.assertIn("('profile' was unexpected)", err)
+
+    def test_the_example_of_high_contrast_per_scheme_works(self):
+        page = (ROOT / "spec/modes.md").read_text().split("## High contrast per colour scheme", 1)[1]
+        example = json.loads(page.split("```json\n", 1)[1].split("```", 1)[0])["modifiers"]
+        ds_dir = self.copy()
+
+        def add(resolver):
+            for name, modifier in example.items():
+                for context, sources in modifier["contexts"].items():
+                    resolver["modifiers"][name]["contexts"][context] += sources
+        edit(ds_dir / "src" / "example.resolver.json", add)
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        lines = {tuple(p["input"].values()): p["tokens"]["border.default"]["$value"].get("hex")
+                 for p in json.loads((ds_dir / "dist/json/tokens.json").read_text())["permutations"]}
+        gray = json.loads((ds_dir / "src/primitive.json").read_text())["color"]["gray"]
+        self.assertEqual([lines["light", "high"], lines["dark", "high"]],
+                         [gray[step]["$value"]["hex"] for step in ("900", "50")])
 
     # deprecation and versions
 
@@ -1360,10 +1392,12 @@ class Pipeline(unittest.TestCase):
         ds_dir = self.copy()
         changelog = ds_dir / "CHANGELOG.md"
         changelog.write_text(changelog.read_text().replace("## [1.0.0] - 2026-01-15", "## [0.9.0]"))
-        for command in (["check", ds_dir], ["build", ds_dir, "--out", ds_dir / "next"]):
-            code, _, err = run(*command)
-            self.assertEqual(code, 1, command[0])
-            self.assertIn("CHANGELOG.md: has no entry for VERSION 1.0.0", err)
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("warning: CHANGELOG.md: has no entry for VERSION 1.0.0; build fails without it", err)
+        code, _, err = run("build", ds_dir, "--out", ds_dir / "next")
+        self.assertEqual(code, 1)
+        self.assertIn("error: CHANGELOG.md: has no entry for VERSION 1.0.0\n", err)
         changelog.unlink()
         code, out, _ = run("check", ds_dir, "--json")
         self.assertEqual(json.loads(out)["findings"][0]["where"], "CHANGELOG.md")

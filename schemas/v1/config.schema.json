@@ -5,7 +5,7 @@
   "description": "design-system.json at the root of a design-system repository or in design/ of the product that embeds it.",
   "type": "object",
   "required": [
-    "name",
+    "release",
     "licence",
     "copyright",
     "resolver",
@@ -17,15 +17,15 @@
     "$schema": {
       "type": "string"
     },
-    "name": {
+    "release": {
       "type": "string",
       "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$",
       "description": "Release name <owner>/<repository>, as in the release manifest, e.g. example-co/design-system."
     },
-    "title": {
+    "name": {
       "type": "string",
       "minLength": 1,
-      "description": "Display name, e.g. Example Co design system; defaults to name."
+      "description": "Display name, e.g. Example Co design system; defaults to release."
     },
     "licence": {
       "type": "string",
@@ -57,24 +57,11 @@
       "default": "separate",
       "description": "Where the design system lives: separate (its own repository) or embedded (in design/ of the one product that uses it)."
     },
-    "profile": {
-      "enum": [
-        "separate",
-        "embedded"
-      ],
-      "deprecated": true,
-      "description": "The old name of placement, still read; rename it to placement."
-    },
-    "prefix": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "css": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9]*$",
-          "default": "ds"
-        }
-      }
+    "cssPrefix": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*$",
+      "default": "ds",
+      "description": "Prefix of the CSS variables, e.g. ds for --ds-action-default."
     },
     "brand": {
       "type": "string",
@@ -152,7 +139,7 @@
     },
     "systemSettings": {
       "type": "object",
-      "description": "Own system settings: per modifier, a media feature per context that follows it, for own modifiers, own contexts (x-…) and the contexts of platform, such as (pointer: coarse) for touch (spec/modes.md).",
+      "description": "Own system settings: per modifier, a media condition per context that follows it, for own modifiers, own contexts (x-…) and the contexts of platform, such as (pointer: coarse) for touch (spec/modes.md).",
       "propertyNames": {
         "minLength": 1
       },
@@ -161,8 +148,8 @@
         "minProperties": 1,
         "additionalProperties": {
           "type": "string",
-          "pattern": "^\\([a-z][a-z-]*: [a-z0-9][a-z0-9-]*\\)$",
-          "description": "One media feature, e.g. (prefers-reduced-transparency: reduce)."
+          "pattern": "^\\([a-z][a-z-]*(: | (<|<=|>|>=) )[a-z0-9][a-z0-9.-]*\\)(( and \\([a-z][a-z-]*(: | (<|<=|>|>=) )[a-z0-9][a-z0-9.-]*\\))+|( or \\([a-z][a-z-]*(: | (<|<=|>|>=) )[a-z0-9][a-z0-9.-]*\\))+)?$",
+          "description": "One media feature, e.g. (prefers-reduced-transparency: reduce), or several joined by and, or by or, e.g. (pointer: coarse) or (width < 40rem)."
         }
       }
     },

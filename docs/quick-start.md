@@ -5,17 +5,64 @@ This page sets up a design system without an agent. With an agent, use the skill
 
 ## 📥 What you need
 
-- A brand release in a [supported version](../spec/checks.md#supported-brand-releases).
-- Python 3.11 or later with `jsonschema` 4.18 or later.
-- Node.js 20.12 or later with npm, for the pinned token converter Terrazzo.
-- [vendir](https://carvel.dev/vendir/), which vendors releases: it keeps an unchanged copy in your
-  repository.
+- A brand release built with [brand-base](https://github.com/openconventions/brand-base).
+- Python 3.11 or later with `jsonschema` 4.18 or later, and Node.js 20.12 or later with npm for the
+  pinned token converter Terrazzo. The Nix dev shell of design-system-base has all of them. Without
+  Nix, for example on Debian or Ubuntu:
+
+  ```sh
+  sudo apt install nodejs npm python3-venv    # an older Node.js: take it from https://nodejs.org
+  python3 -m venv ~/.venvs/design-system && . ~/.venvs/design-system/bin/activate
+  pip install 'jsonschema>=4.18'
+  ```
+
+- Optionally [vendir](https://carvel.dev/vendir/), which keeps an unchanged copy of a release in
+  your repository. Step 1 also shows the way without it.
 
 ## 🧩 Your design system
 
-1. Vendor the `dist/` folder of your brand release as `external/brand/` and that of a
-   design-system-base tag as `external/design-system-base/`: entries in `vendir.yml`, then
-   `vendir sync`. The skill's [design-system reference][skill-ds] has them.
+Run every command in the folder of your design system's repository. `vX.Y.Z` stands for the tag of
+your brand and for the [release of design-system-base][releases] you take.
+
+1. Vendor both releases into `external/`. With vendir, write `vendir.yml` and run `vendir sync`:
+
+   ```yaml
+   apiVersion: vendir.k14s.io/v1alpha1
+   kind: Config
+   directories:
+     - path: external
+       contents:
+         - path: brand
+           git:
+             url: https://github.com/example-co/brand.git
+             ref: vX.Y.Z
+           includePaths:
+             - dist/**/*
+           newRootPath: dist
+         - path: design-system-base
+           git:
+             url: https://github.com/openconventions/design-system-base.git
+             ref: vX.Y.Z
+           includePaths:
+             - dist/**/*
+           newRootPath: dist
+   ```
+
+   Without vendir, copy the folder `dist/` of each tag:
+
+   ```sh
+   git clone --depth 1 --branch vX.Y.Z https://github.com/example-co/brand.git ../brand
+   git clone --depth 1 --branch vX.Y.Z https://github.com/openconventions/design-system-base.git ../design-system-base
+   mkdir -p external && cp -R ../brand/dist external/brand
+   cp -R ../design-system-base/dist external/design-system-base
+   ```
+
+   Either way, check the copies:
+
+   ```sh
+   python3 external/design-system-base/tools/oc_release.py verify external/brand external/design-system-base
+   ```
+
 2. Write a design system that checks and builds at once. The owner chooses the licence: an SPDX
    identifier, or `LicenseRef-<name>` for own terms. `--dark` adds a dark colour scheme from the
    brand's dark context; without it, the design system is light only. `--embedded` writes into
@@ -23,7 +70,8 @@ This page sets up a design system without an agent. With an agent, use the skill
    the reference.
 
    ```sh
-   python3 external/design-system-base/tools/ds.py init . --licence <id> --copyright "<year> <holder>"
+   python3 external/design-system-base/tools/ds.py init . --name "Example Co design system" \
+     --release example-co/design-system --licence LicenseRef-Example-Co --copyright "2026 Example Co"
    python3 external/design-system-base/tools/ds.py install .    # Terrazzo; the only step that needs network
    ```
 
@@ -45,4 +93,4 @@ This page sets up a design system without an agent. With an agent, use the skill
 - [`ds.py`](reference-tool.md): every command and option.
 
 [skill]: https://github.com/openconventions/handbook-base/tree/main/skills/adopt-open-conventions
-[skill-ds]: https://github.com/openconventions/handbook-base/blob/main/skills/adopt-open-conventions/references/design-system.md
+[releases]: https://github.com/openconventions/design-system-base/releases

@@ -49,8 +49,8 @@ manifest schema in `schemas/brand-base/v1/`, against which `ds.py` checks a bran
 - Artwork in examples is drawn for this repository.
 - The vocabulary fixes names, never values; do not add sizes, colours or breakpoint values to it.
 - `vocabulary/v1.json` and `schemas/v1/` are contracts: renaming or removing a name needs a new
-  major version and first an entry in `deprecated` of the vocabulary (or a deprecated schema field
-  that is still read).
+  major version (before 1.0.0 a minor one). A name of the vocabulary first gets an entry in its
+  `deprecated`; for a field of the configuration, one clear error names the new line.
 - Requirements are outcomes (modes switch by selector and system setting), not techniques of one
   converter. How `ds.py` behaves (its limits, mechanics and command lines) goes into
   `docs/reference-tool.md`, not into `spec/` (decision 0031 of the project handbook).
