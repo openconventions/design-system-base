@@ -6,6 +6,11 @@ All notable changes to this repository are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- This repository follows the handbook of the project, vendored in `external/handbook/`: a
+  declaration in `repository.toml`, the same check gate as the other repositories and Git hooks.
+
 ## [0.4.0] - 2026-12-22
 
 Own focus colours pass, `init` is light only unless asked, a release script and brand-base 0.3.

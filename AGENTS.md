@@ -3,6 +3,13 @@
 This repository is part of Open Conventions, a public, neutral standard. It defines the
 design-system vocabulary, modes, outputs and checks that organisations adopt by vendoring a release.
 
+Read `.agents/handbook.md` first: it is the handbook of the project, vendored in
+`external/handbook/`. Before you change a convention, read the
+[roadmap](https://github.com/openconventions/handbook/blob/main/docs/roadmap.md) and the
+[decisions](https://github.com/openconventions/handbook/blob/main/docs/decisions/README.md) too.
+
+@.agents/handbook.md
+
 ## Commands
 
 Tools come from the Nix dev shell (`nix develop` or direnv).
@@ -39,10 +46,7 @@ manifest schema in `schemas/brand-base/v1/`, against which `ds.py` checks a bran
 
 ## Hard rules
 
-- Everything is written in English.
-- Never name or show a real organisation, brand, person or customer; examples use the fictional
-  "Example Co", reserved domains (`example.com`) and artwork drawn for this repository. Open
-  standards, platforms and reference tools may be named.
+- Artwork in examples is drawn for this repository.
 - The vocabulary fixes names, never values; do not add sizes, colours or breakpoint values to it.
 - `vocabulary/v1.json` and `schemas/v1/` are contracts: renaming or removing a name needs a new
   major version and first an entry in `deprecated` of the vocabulary (or a deprecated schema field
@@ -50,9 +54,9 @@ manifest schema in `schemas/brand-base/v1/`, against which `ds.py` checks a bran
 - Requirements are outcomes (modes switch by selector and system setting), not techniques of one
   converter. How `ds.py` behaves (its limits, mechanics and command lines) goes into
   `docs/reference-tool.md`, not into `spec/` (decision 0031 of the project handbook).
-- The pages for people follow
-  [the look of our pages](https://github.com/openconventions/handbook/blob/main/docs/look.md):
-  the head of a README, its sections and the emojis. `vendir sync` copies the logo from a release of
-  `brand` into `external/brand/`; never edit it. It stays out of `dist/`.
-- Every change goes into `CHANGELOG.md` under "Unreleased".
-- Commit, push, tag and publish only on the operator's explicit instruction.
+- `vendir sync` copies the logo from a release of `brand` into `external/brand/`, only for the pages
+  for people; it stays out of `dist/`.
+
+## Deviations from the handbook
+
+Deviations of this repository are in `repository.toml`.
