@@ -25,7 +25,7 @@ The same names as in every base, and a brand may be newer than the design system
   `(pointer: coarse) or (width < 40rem)` for `touch` of `platform`.
 - `spec/modes.md` shows high contrast with other values per colour scheme.
 - `docs/quick-start.md` has the entries for `vendir.yml`, the way without vendir and the packages to
-  install without Nix; `ds.py` names them where one is missing.
+  install without Nix; `ds.py` names them where one is missing. The release ships the page.
 - `init` accepts a folder that also holds `vendir.yml` and `vendir.lock.yml`, so it follows
   vendoring without `--force`.
 

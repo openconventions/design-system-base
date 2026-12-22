@@ -20,7 +20,7 @@ Tools come from the Nix dev shell (`nix develop` or direnv).
   `node_modules/`; outside it, the gate installs Terrazzo once with `npm ci --ignore-scripts`.
   Green before every commit.
 - `scripts/build` – rebuilds `dist/`, the release that design systems vendor, with `VERSION`,
-  `CHANGELOG.md`, `spec/` and `docs/reference-tool.md`; commit the result.
+  `CHANGELOG.md`, `spec/` and `docs/`; commit the result.
 - `vendir sync` – vendors the release of common, pinned to its tag in `vendir.yml`, into
   `external/common/`, where the tool and the build take `oc_release.py`, `oc_tools.py` and the
   manifest and findings schemas from, and the release of brand-base the same way into
