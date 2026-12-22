@@ -57,9 +57,9 @@ class Adoption(unittest.TestCase):
         shutil.copytree(FIXTURE / "external" / "brand", ds_dir / "external" / "brand")
         return ds_dir
 
-    def initialised(self):
+    def initialised(self, *options):
         ds_dir = self.separate()
-        code, _, err = run("init", ds_dir, *LICENCE)
+        code, _, err = run("init", ds_dir, *options, *LICENCE)
         self.assertEqual(code, 0, err)
         return ds_dir
 
@@ -95,9 +95,14 @@ class Adoption(unittest.TestCase):
 
     def test_init_writes_a_design_system_that_checks_and_builds(self):
         ds_dir = self.separate()
-        code, out, err = run("init", ds_dir, *LICENCE)
+        code, out, err = run("init", ds_dir, "--dark", *LICENCE)
         self.assertEqual(code, 0, err)
-        self.assertIn("wrote 15 file(s)", out)
+        self.assertIn("wrote 16 file(s)", out)
+        self.assertNotIn("light only", err)
+        script = ds_dir / "scripts" / "release"
+        self.assertTrue(os.access(script, os.X_OK))
+        self.assertIn("design-system-base/tools/oc_publish.py . --title 'Example Co design system'",
+                      script.read_text())
         self.assertIn("note: LICENSES/LicenseRef-Example-Co.txt: is a placeholder", err)
         config = json.loads((ds_dir / ds.CONFIG).read_text())
         self.assertEqual({k: config[k] for k in ("name", "title", "placement", "brand", "resolver")},
@@ -141,7 +146,7 @@ class Adoption(unittest.TestCase):
         self.assertEqual(reuse_lint(ds_dir), "")
 
     def test_init_writes_the_required_contents(self):
-        ds_dir = self.initialised()
+        ds_dir = self.initialised("--dark")
         tokens = json.loads((ds_dir / "src" / "semantic.tokens.json").read_text())
         ids = {f"{group}.{name}" for group, names in tokens.items() for name in names
                if not name.startswith("$")}
@@ -181,6 +186,7 @@ class Adoption(unittest.TestCase):
         self.assertIn("ds.py build design` – builds the release into `dist/design-system/`",
                       (product / "AGENTS.md").read_text())
         self.assertTrue((product / ".gitattributes").is_file())
+        self.assertFalse((product / "scripts").exists(), "released with its product")
         self.assertTrue((product / "LICENSES" / "LicenseRef-Example-Co.txt").is_file())
         self.assertFalse((design / "LICENSES").exists())
         reuse = (design / "REUSE.toml").read_text()
@@ -195,14 +201,32 @@ class Adoption(unittest.TestCase):
         self.assertEqual(code, 2, "an embedded design system lives in design/")
         self.assertIn(str(design), data["findings"][0]["message"])
 
+    def test_init_is_light_only_and_says_so_where_the_brand_has_a_dark_context(self):
+        ds_dir = self.separate()
+        code, data = findings("init", ds_dir, *LICENCE)
+        self.assertEqual(code, 0, data)
+        [found] = [f for f in data["findings"] if f["level"] == "warning"]
+        self.assertIn("light only, although the brand has a dark context", found["message"])
+        self.assertIn("--dark", found["hint"])
+        resolver = json.loads((ds_dir / "src" / "example.resolver.json").read_text())
+        self.assertEqual(resolver["modifiers"]["colorScheme"]["contexts"], {"light": []})
+        primitive = json.loads((ds_dir / "src" / "primitive.tokens.json").read_text())
+        self.assertNotIn("dark", primitive["color"]["danger"])
+        self.assertEqual(run("build", ds_dir)[0], 0)
+        self.assertNotIn("dark", (ds_dir / "dist" / "css" / "tokens.css").read_text())
+
     def test_init_without_a_dark_brand_context_has_light_only(self):
         ds_dir = self.separate()
         brand = ds_dir / "external" / "brand"
         tokens = brand / "tokens" / "tokens.json"
         edit(tokens, lambda t: (t["color"]["context"].pop("dark"), t["color"]["role"].pop("dark")))
         rerelease(brand, lambda m: None)
+        code, data = findings("init", ds_dir, "--dark", *LICENCE)
+        self.assertEqual(code, 1)
+        self.assertIn("the brand has no dark context to read", data["findings"][0]["message"])
         code, _, err = run("init", ds_dir, *LICENCE)
         self.assertEqual(code, 0, err)
+        self.assertNotIn("light only", err)
         resolver = json.loads((ds_dir / "src" / "example.resolver.json").read_text())
         self.assertEqual(resolver["modifiers"]["colorScheme"]["contexts"], {"light": []})
         self.assertFalse((ds_dir / "src" / "modes").exists())

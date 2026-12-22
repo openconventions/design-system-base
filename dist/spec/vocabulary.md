@@ -54,8 +54,8 @@ systems, such as shadcn/ui, Material 3, Tailwind and Radix Colors, to this vocab
   `extensions.md` next to `design-system.json` (see [the list of own names](#the-list-of-own-names)).
 - An own role, variant or state takes the same place as a vocabulary name and works with every
   category and role: `surface.x-glass`, `surface.raised.x-glass`, `surface.raised.x-glass.hover`,
-  `action.default.x-dragged`. A state stays last. An own step of a fixed scale is allowed too
-  (`font.weight.x-black`).
+  `action.default.x-dragged`, `border.focus.x-on-action`. A state stays last. An own step of a fixed
+  scale is allowed too (`font.weight.x-black`).
 - Every segment of a token name MUST be lower-case ASCII letters, digits and hyphens, and no two
   names may become the same CSS variable or flat-value key (`radius.x-pill.hover` and
   `radius.x-pill-hover` collide).

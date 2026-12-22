@@ -49,6 +49,7 @@ TOOLS = Path(__file__).resolve().parent
 BASE = TOOLS.parent
 sys.dont_write_bytecode = True  # a vendored base must stay identical to its manifest
 sys.path[:0] = [str(TOOLS), str(BASE / "external" / "common" / "tools")]
+import oc_publish  # noqa: E402
 import oc_release  # noqa: E402
 import oc_tools  # noqa: E402
 
@@ -81,9 +82,9 @@ BRAND_MANIFEST_SCHEMAS = [
 ]
 # The versions of brand-base whose brand releases this release supports, the `standard` of the
 # brand release's manifest: from the first (inclusive) to the second (exclusive). They are the minor
-# versions whose manifests the shipped manifest schema of brand-base describes: brand-base 0.2.0
-# only adds optional fields, so its schema reads the manifests of 0.1 as well (spec/checks.md).
-BRAND_BASE_VERSIONS = ("0.1.0", "0.3.0")
+# versions whose manifests the shipped manifest schema of brand-base describes: brand-base 0.2.0 and
+# 0.3.0 only add or loosen fields, so the schema reads the manifests of 0.1 as well (spec/checks.md).
+BRAND_BASE_VERSIONS = ("0.1.0", "0.4.0")
 SEMVER = oc_release.SEMVER  # Semantic Versioning without leading zeros, shared by every base; used with fullmatch
 SEGMENT = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 THRESHOLDS = {
@@ -478,9 +479,12 @@ def name_problems(token_id, vocabulary):
                 f"rename {token_id} to <category>.{own}<role>[.{own}<variant>][.<state>], such as "
                 f"surface.{own}glass.hover")]
         # An own variant or state after a known role (or intent emphasis), followed at most by a
-        # state or another own name: surface.raised.x-glass.hover, action.default.x-dragged.
+        # state or another own name: surface.raised.x-glass.hover, action.default.x-dragged. A role may
+        # share its name with a state, such as border.focus.x-on-action.
         tail_ok = len(tail) <= 1 and all(p in vocabulary["states"] or p.startswith(own) for p in tail)
-        if (tail_ok and prefix[-1] not in vocabulary["states"]
+        is_role = any(role_pattern(e).match(".".join(prefix))
+                      for e in vocabulary["groups"].get(category, []))
+        if (tail_ok and (is_role or prefix[-1] not in vocabulary["states"])
                 and not name_problems(".".join([category, *prefix]), vocabulary)):
             return []
     if category in vocabulary["groups"]:
@@ -1130,9 +1134,9 @@ def find_brand(ds_dir, config):
 
 
 def brand_fonts(brand):
-    """The shipped fonts of the brand release's manifest: family, weight, style, file, sha256,
-    licence and copyright, with the brand's licence and copyright (json/fonts.json); None if the
-    brand ships no font file."""
+    """The shipped web fonts of the brand release's manifest (none of those it marks web: false, for
+    office programs): family, weight, style, file, sha256, licence and copyright, with the brand's
+    licence and copyright (json/fonts.json); None if there is none."""
     if brand is None:
         return None
     manifest = brand["manifest"]
@@ -1145,10 +1149,10 @@ def brand_fonts(brand):
             "sha256": manifest["files"][font["file"]]["sha256"],
             "licence": font["licence"],
             "copyright": font["copyright"],
-            **({"licenceText": font["licenceText"]} if "licenceText" in font else {}),
+            **{key: font[key] for key in ("licenceText", "unicodeRange") if key in font},
         }
         for font in manifest.get("fonts", [])
-        if font.get("redistribute", True) is not False
+        if font.get("redistribute", True) is not False and font.get("web", True)
     ]
     if not faces:
         return None
@@ -1703,7 +1707,8 @@ def font_faces(fonts, prefix):
     return [
         f'@font-face{{font-family:{css_string(f["family"])};font-style:{f["style"]};'
         f'font-weight:{f["weight"]};font-display:swap;src:url({css_string(prefix + f["file"])}) '
-        f'format("{FONT_FORMATS.get(Path(f["file"]).suffix, "woff2")}")}}'
+        f'format("{FONT_FORMATS.get(Path(f["file"]).suffix, "woff2")}")'
+        + (f';unicode-range:{f["unicodeRange"]}' if "unicodeRange" in f else "") + "}"
         for f in (fonts or {}).get("fonts", [])
     ]
 
@@ -1969,8 +1974,10 @@ def build_dist(ds_dir, dist, workdir):
     if fonts:  # brand/RIGHTS.md keeps the brand's licence
         licence = fonts["brand"]["licence"]
         licences.setdefault(licence, brand["dir"] / "LICENSES" / f"{licence}.txt")
-    for font in (fonts or {}).get("fonts", []):
-        licences.setdefault(font["licence"], brand["dir"] / font_licence_text(font))
+    for font in (fonts or {}).get("fonts", []):  # the general text, else the one of the font
+        general = brand["dir"] / "LICENSES" / f"{font['licence']}.txt"
+        licences.setdefault(font["licence"], general if general.is_file() else
+                            brand["dir"] / font_licence_text(font))
     for licence, text in sorted(licences.items()):
         (dist / "LICENSES").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(text, dist / "LICENSES" / f"{licence}.txt")
@@ -2103,8 +2110,9 @@ def posix_relpath(path, start):
     return Path(os.path.relpath(path, start)).as_posix()
 
 
-def init_brand(ds_dir, embedded, brand_arg):
-    """The vendored brand release `init` builds on: its folder, manifest and contexts."""
+def init_brand(ds_dir, embedded, brand_arg, dark):
+    """The vendored brand release `init` builds on: its folder, its manifest and the contexts the design
+    system takes, light and, only when asked for with dark, dark."""
     default = ds_dir.parent / "dist" / "brand" if embedded else ds_dir / "external" / "brand"
     root = Path(brand_arg).resolve() if brand_arg else default
     if not (root / oc_release.MANIFEST).is_file():
@@ -2122,7 +2130,8 @@ def init_brand(ds_dir, embedded, brand_arg):
     try:
         tokens = read_json(root / "tokens" / "tokens.json")
         colour = tokens["color"]
-        contexts = [c for c in ("light", "dark") if c in colour["context"]]
+        has_dark = "dark" in colour["context"]
+        contexts = [c for c in ("light", "dark") if c in colour["context"] and (dark or c == "light")]
     except (OSError, ValueError, KeyError, TypeError):
         raise Failure([Finding(root, "has no tokens/tokens.json with color.context",
                                FIX_BRAND)])
@@ -2130,6 +2139,9 @@ def init_brand(ds_dir, embedded, brand_arg):
     problems = []
     if "light" not in contexts:
         problems.append(Finding(root, "has no light context", FIX_BRAND))
+    if dark and not has_dark:
+        problems.append(Finding("--dark", "the brand has no dark context to read",
+                                "add the context dark to the brand first, or leave --dark out"))
     for context in contexts:
         have = set(colour.get("role", {}).get(context, {}))
         if "background" not in colour["context"][context] or roles - have:
@@ -2143,6 +2155,12 @@ def init_brand(ds_dir, embedded, brand_arg):
     except (KeyError, TypeError, ValueError) as error:
         raise Failure([Finding(root, f"a background or text role is no sRGB colour: {error}",
                                FIX_BRAND)])
+    if has_dark and not dark:
+        notify(Finding("colorScheme", "light only, although the brand has a dark context; a page that "
+                       "also loads the brand's tokens/brand.css sets data-theme=\"light\", or a dark "
+                       "system setting gives it the brand's dark roles", "for a dark scheme, run init "
+                       "with --dark in an empty folder, or add the context dark to the modifier "
+                       "colorScheme", level="warning"))
     return root, manifest, contexts, primitives
 
 
@@ -2273,6 +2291,8 @@ def init_agents(repository, design, title):
         f"- `{tool} build {target}` – builds the release into "
         + ("`dist/design-system/`." if design else "`dist/`."),
         f"- `{tool} build {target} --check` – checks that the built release is up to date.",
+        *([] if design else ["- `scripts/release` – makes the release of the version in `VERSION`; "
+                             "`--dry-run` tries it, and", "  only `--publish` pushes and publishes."]),
     ]) + "\n"
     agents = repository / "AGENTS.md"
     if not agents.is_file():
@@ -2292,7 +2312,7 @@ def init_agents(repository, design, title):
 
 
 def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None,
-         copyright=None, force=False):
+         copyright=None, force=False, dark=False):
     """Writes a minimal design system into ds_dir that `check` and `build` pass at once against
     the vendored brand release; never replaces a file. Returns (written, kept) paths."""
     if embedded and ds_dir.name != EMBEDDED_DIR:
@@ -2310,7 +2330,7 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
                                "init a new or empty folder, or pass --force to add only the "
                                "missing files")])
     check_base()
-    root, manifest, contexts, starters = init_brand(ds_dir, embedded, brand)
+    root, manifest, contexts, starters = init_brand(ds_dir, embedded, brand, dark)
     owner = manifest["name"].split("/")[0]
     name = name or f"{owner}/{ds_dir.parent.name if embedded else 'design-system'}"
     if not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+", name):
@@ -2325,7 +2345,6 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     dark_file = src / "modes" / "dark.tokens.json"
     resolver = src / f"{slug}.resolver.json"
     repository = ds_dir.parent if embedded else ds_dir
-    dark = "dark" in contexts
     ref = lambda path: {"$ref": posix_relpath(path, resolver.parent)}
     resolver_data = {
         "name": title or f"{brand_name} design system",
@@ -2379,6 +2398,10 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
     }
     if dark:
         files[dark_file] = dumps(colour_tokens("dark", False))
+    script = ds_dir / "scripts" / "release"  # an embedded design system is released with its product
+    if not embedded:
+        files[script] = oc_publish.script("external/design-system-base/tools/oc_publish.py",
+                                          config["title"])
     text = licence_text(ds_dir, {"licence": licence, "placement": config["placement"]})
     known = [BASE / "LICENSES" / f"{licence}.txt", root / "LICENSES" / f"{licence}.txt"]
     source = next((k for k in known if k.is_file()), None)
@@ -2406,6 +2429,8 @@ def init(ds_dir, embedded=False, name=None, title=None, brand=None, licence=None
             kept.append(path)
             continue
         write(path, content)
+        if path == script:
+            path.chmod(0o755)
         written.append(path)
     ignore = ds_dir / ".gitignore"
     lines = ignore.read_text(encoding="utf-8").splitlines() if ignore.is_file() else None
@@ -2462,6 +2487,8 @@ def parser_for():
                        "(separate) or ../dist/brand/ (embedded)")
     first.add_argument("--copyright", required=True, help="SPDX-FileCopyrightText of the "
                        "release, such as \"2026 Example Co\"")
+    first.add_argument("--dark", action="store_true", help="add a dark colour scheme from the "
+                       "brand's dark context; default: light only")
     first.add_argument("--embedded", action="store_true", help="embed the design system in design/ "
                        "of the one product that uses it")
     first.add_argument("--force", action="store_true", help="add only the missing files to a "
@@ -2491,7 +2518,7 @@ def run_command(args, ds_dir):
     """Runs one command; returns its text output, raises Failure or Usage."""
     if args.command == "init":
         written, kept = init(ds_dir, args.embedded, args.name, args.title, args.brand,
-                             args.licence, args.copyright, args.force)
+                             args.licence, args.copyright, args.force, args.dark)
         if _COLLECTED is not None:  # the text output lists them below
             notify(Finding(ds_dir, f"wrote {len(written)} file(s): "
                            + ", ".join(posix_relpath(p, ds_dir) for p in written), level="note"))

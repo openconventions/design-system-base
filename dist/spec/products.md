@@ -50,7 +50,14 @@ Without an attribute, the page follows the system setting (`prefers-color-scheme
 chooses the colour scheme on any element and its descendants, and the other modifiers use
 `data-<modifier>`, such as `data-contrast="high"`. A product that switches its theme with a class,
 as shadcn/ui and Tailwind do with `.dark`, sets `data-theme` on the same element as well;
-otherwise a page chosen light under a dark system setting shows dark tokens.
+otherwise a page chosen light under a dark system setting shows dark tokens. A page with only a light
+design sets `data-theme="light"` on `<html>` for the same reason, unless neither the design system
+nor a brand's `brand.css` on the page has a dark scheme. A print style that sets only
+`color-scheme: light` still prints the dark tokens; set `data-theme="light"` while the page prints.
+
+A product that writes its own `@font-face` names the font file by a relative path. Vite leaves a CSS
+`url()` that starts with `#`, such as `url("#design-system/fonts/…")`, as it is, and the font is then
+missing without an error. After the build, look whether the output holds the font files.
 
 ## Focus rings
 

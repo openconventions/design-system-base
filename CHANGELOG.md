@@ -6,8 +6,32 @@ All notable changes to this repository are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+Own focus colours pass, `init` is light only unless asked, a release script and brand-base 0.3.
+
+What to do: nothing breaks. Vendor this release before a brand built with brand-base 0.3.0, or both
+together: the release before this one refuses such a brand.
+
+### Added
+
+- `scripts/release`, written by `init` for a design system in a repository of its own, makes a
+  release with `oc_publish.py` of common: a clean tree, the check gate, the notes from the changelog,
+  a ZIP of `dist/` and the signed tag. Only `--publish` pushes the tag and creates the GitHub
+  release. An existing design system copies the lines from `docs/reference-tool.md` and deletes its
+  own script.
+- Brand releases built with brand-base 0.3 are supported, those of 0.1 and 0.2 still are. A font that
+  the brand marks `web: false` stays out of the design system, and its `unicodeRange` goes into
+  `fonts.css` and `json/fonts.json`.
+
 ### Changed
 
+- `init` writes a light scheme only, and warns where the brand has a dark context; `--dark` adds the
+  dark scheme. Before, every brand with a dark context gave its products one that nobody had asked
+  for. An existing design system does not change.
+- `spec/products.md`: a page with only a light design sets `data-theme="light"`, and a print style
+  that sets only `color-scheme` still prints the dark tokens.
+- Only a major version after an earlier release needs a section Migration (`spec/checks.md`).
 - The README is shorter and starts with the logo, what this repository is, for whom and how to
   start; its sections follow the order of every repository of the project (decision 0034 of the
   project handbook). The way without an agent moved to
@@ -17,6 +41,13 @@ All notable changes to this repository are documented here. The format follows
   specification follow.
 - The logo is vendored from the release of `brand` into `external/brand/`, only for the README; it
   is no part of the release.
+
+### Fixed
+
+- An own variant of a role that shares its name with a state, such as `border.focus.x-on-action`, the
+  focus ring on a filled control that `spec/products.md` recommends, is no longer refused.
+- `LICENSES/<licence>.txt` of a release is the general text of the brand release, no longer the text
+  of the first font with the notice of its holder.
 
 ## [0.3.0] - 2026-12-22
 
@@ -101,7 +132,8 @@ Ships common 0.2.0 and checks brand releases against brand-base 0.1.1.
 - `tools/ds.py`, the reference tool on the pinned Terrazzo: `init`, `install`, `check` and `build`;
   documented in `docs/reference-tool.md`.
 
-[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/openconventions/design-system-base/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/openconventions/design-system-base/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/openconventions/design-system-base/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/openconventions/design-system-base/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/openconventions/design-system-base/compare/v0.1.0...v0.1.1

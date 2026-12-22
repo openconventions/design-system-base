@@ -1,4 +1,4 @@
-# The reference tool: brand.py
+# 🧰 The reference tool: brand.py
 
 `tools/brand.py` is the reference tool of the brand specification, shipped in every release of
 brand-base. This document describes how it behaves. What a brand, its release and a conforming
@@ -9,7 +9,7 @@ It needs Python 3.11 or later with `jsonschema` 4.18 or later, and `rsvg-convert
 PNG and PDF files. Findings, `--json` and the exit codes follow the
 [tooling contract](../spec/common/tooling.md) of common.
 
-## Command lines
+## 💻 Command lines
 
 ```sh
 python3 tools/brand.py init <brand root> --licence <id> --copyright "<holder line>"
@@ -24,7 +24,7 @@ python3 tools/brand.py build <brand root> --out <folder>
 - `brand.py` tells the [placement](../spec/architecture.md#placement) by where the identity file
   is.
 
-## init
+## 🚀 init
 
 `init` makes no licence choice: `--licence` and `--copyright` are required. It writes the identity
 file (`--release` names the release, `--layout stacked` or `none` gives a primary logo that is no
@@ -32,7 +32,8 @@ horizontal logo, such as a crest), tokens (`--dark` adds a dark context), placeh
 logo and the symbol in colour and a favicon, `VERSION` and `CHANGELOG.md` (in `design/` with
 `--embedded`), a `RIGHTS.md` stub, the licence text, a `REUSE.toml` for the files it writes, a
 `.gitattributes` with LF line endings that leaves releases and licence texts as they are, an
-`AGENTS.md` with a section Commands and a README naming the placeholders.
+`AGENTS.md` with a section Commands, a README naming the placeholders and, for a separate brand,
+`scripts/release`, which [makes a release](#-scriptsrelease).
 
 - It never overwrites a file and refuses a non-empty folder unless `--force` adds the missing
   files; to an `AGENTS.md` that does not name `brand.py` yet it adds the brand's commands, at the
@@ -42,7 +43,7 @@ logo and the symbol in colour and a favicon, `VERSION` and `CHANGELOG.md` (in `d
   `LICENSES/` and so names the holder and the terms in full.
 - Every text file it writes is UTF-8 with LF line endings, on every platform.
 
-## build
+## 📦 build
 
 - A logo or platform file whose source has no `<title>` with text gets the brand's `name` as its
   title, as the first child of `<svg>`, and every SVG with a title gets `role="img"`. A collection
@@ -67,7 +68,38 @@ comments, CDATA sections, processing instructions, DOCTYPE or `<metadata>`. Elem
 of other namespaces, such as an editor's, are dropped, and so are SPDX tags and REUSE's
 `REUSE-Ignore…` markers in text and attributes.
 
-## The profile web-2026
+### Colours of an artwork
+
+`check` compares the colours that an SVG states in attributes and CSS with the treatment of its asset
+and warns when another one appears: anything but white in `white`, anything but black in `black`, a
+second colour in `mono`, a colour that is no grey in `grayscale`. It does not see the colours of
+embedded raster images, `currentColor`, a missing `fill`, which a browser draws black, and a notation
+other than hexadecimal, `rgb()` or a name, such as `hsl()`.
+
+## 📦 scripts/release
+
+A brand in a repository of its own makes its releases with `oc_publish.py` of common, which this
+release ships in `tools/`:
+
+```sh
+scripts/release --dry-run    # check everything, write the notes and the ZIP; no tag
+scripts/release              # also create the signed tag; nothing is pushed
+scripts/release --publish    # also push the tag and create the GitHub release
+```
+
+It wants a clean tree, runs the check gate `scripts/check`, takes the notes from `CHANGELOG.md` and
+packs `dist/`; run again after a broken run, it does only what is missing. An existing brand copies
+these lines to `scripts/release`:
+
+```sh
+#!/bin/sh
+cd "$(dirname "$0")/.." || exit 1
+exec python3 -B external/brand-base/tools/oc_publish.py . --title "Example Co" "$@"
+```
+
+Another check gate goes behind `--gate`, such as `--gate "nix flake check"`.
+
+## 📱 The profile web-2026
 
 `profiles/web-2026.json` writes the favicons, the Apple touch icon, the icons of the web app
 manifest and the link preview. Two of its choices stay as they are for the brands built with it,
@@ -83,11 +115,12 @@ The web app manifest takes `theme_color` and `background_color` from `web.themeC
 `web.backgroundColor` where the identity file sets them, else from the light context's `brand`
 and `background`.
 
-## The release of brand-base
+## 📦 The release of brand-base
 
 The release of brand-base itself (`openconventions/brand-base`) contains `tools/brand.py`,
 `tools/oc_release.py` (the release library of common), `tools/oc_tools.py` (the code the tools
 of the bases share: findings and their output, `REUSE.toml`, versions and changelogs, contrast),
+`tools/oc_publish.py` (the release tool of common),
 `schemas/`, `profiles/`, its
 documentation (`VERSION`, `CHANGELOG.md`, `spec/` and this document), the licence texts
 `LICENSES/Apache-2.0.txt` (code) and `LICENSES/CC-BY-4.0.txt` (documentation) and a `REUSE.toml`.

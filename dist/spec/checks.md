@@ -49,22 +49,23 @@ they still keep copies, a drift test against the released JSON.
 ## Supported brand releases
 
 This version of design-system-base supports brand releases built with brand-base
-`>=0.1.0 <0.3.0`: the `standard` of the brand release's manifest MUST name
-`openconventions/brand-base` in a version from 0.1.0 up to, but not including, 0.3.0 (so no
-pre-release of 0.3.0 either), and the manifest MUST validate against the manifest schema of
+`>=0.1.0 <0.4.0`: the `standard` of the brand release's manifest MUST name
+`openconventions/brand-base` in a version from 0.1.0 up to, but not including, 0.4.0 (so no
+pre-release of 0.4.0 either), and the manifest MUST validate against the manifest schema of
 brand-base, which includes the release manifest of common. The release of design-system-base ships
 that schema in `schemas/brand-base/v1/manifest.schema.json`, so the check needs no network. A
 brand release of another standard, of a version outside the range or with a manifest that does not
 follow the schema is an error with a hint.
 
-A release of design-system-base supports the minor versions of brand-base whose manifests the
-schema it ships describes: the minor version whose release it vendors, and the earlier ones whose
-manifests that schema still reads, up to, but not including, the next minor version. brand-base
-0.2.0 adds only optional fields (the colours of the web app manifest and a font's own licence
-text), so its schema reads the manifests of 0.1 as well. A brand release of a later minor version
-needs a release of design-system-base that ships its schema. Dropping a minor version of
-brand-base is a breaking change ([versions](#versions)); supporting another one is not, while the
-manifests of the earlier ones still validate.
+A release of design-system-base supports the minor versions of brand-base whose manifests the schema
+it ships describes: the minor version whose release it vendors, and the earlier ones whose manifests
+that schema still reads, up to, but not including, the next minor version. brand-base 0.2.0 adds
+only optional fields (the colours of the web app manifest and a font's own licence text), and 0.3.0
+adds `web` and `unicodeRange` of a font and makes the minimum width of a logo optional, so its
+schema reads the manifests of 0.1 and 0.2 as well. A brand release of a later minor version needs a
+release of design-system-base that ships its schema. Dropping a minor version of brand-base is a
+breaking change ([versions](#versions)); supporting another one is not, while the manifests of the
+earlier ones still validate.
 
 ## Versions
 
@@ -105,7 +106,7 @@ renamed, not removed: it needs no earlier `$deprecated`, but still a major versi
 1.0.0).
 
 The release notes of a version are its section in `CHANGELOG.md` ([Keep a Changelog
-1.1.0](https://keepachangelog.com/en/1.1.0/)); a major version MUST have a section `Migration`
-that says what products change ([releases][releases]).
+1.1.0](https://keepachangelog.com/en/1.1.0/)); a major version after an earlier release MUST have a
+section `Migration` that says what products change ([releases][releases]).
 
 [releases]: common/releases.md#changelog

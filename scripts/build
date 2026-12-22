@@ -29,6 +29,7 @@ NAME = "openconventions/design-system-base"
 FILES = {
     "tools/ds.py": "tools/ds.py",
     "tools/terrazzo.mjs": "tools/terrazzo.mjs",
+    "tools/oc_publish.py": "external/common/tools/oc_publish.py",
     "tools/oc_release.py": "external/common/tools/oc_release.py",
     "tools/oc_tools.py": "external/common/tools/oc_tools.py",
     "vocabulary/v1.json": "vocabulary/v1.json",

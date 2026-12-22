@@ -87,16 +87,16 @@ base's or whose Terrazzo packages have other versions than the pinned ones.
 `init` writes a minimal design system with the given `--licence` and `--copyright` on the vendored
 brand release (`--brand`, by default `external/brand/`, or `../dist/brand/` with `--embedded`) that
 `check` and `build` pass at once: the configuration, `VERSION` 0.1.0, a resolver with the sets
-`brand`, `primitive` and `semantic` and the modifier `colorScheme` (`dark` only if the brand has a
-dark context), semantic tokens in `.tokens.json` files
-with the [core contents](../spec/contents.md#what-the-check-verifies) and their contrast pairs
-(the colours read from the brand's roles, starter values for the rest, and starter colours of the
-intents computed to reach 4.5 : 1 on the brand's backgrounds, each marked for the organisation to
-change), `CHANGELOG.md` with an entry for `VERSION`, `extensions.md`, the licence texts in
-`LICENSES/` (a placeholder for a text it does not ship, which `check` warns about), `REUSE.toml`,
-`.gitignore`, `.gitattributes` (LF line endings, releases and licence texts as they are) and a
-section "Commands" in `AGENTS.md`
-(written, or appended to one without it). It never replaces a file and refuses a folder that holds
+`brand`, `primitive` and `semantic` and the modifier `colorScheme` (light only; `--dark` adds the
+brand's dark context, and without it `init` warns where the brand has one), semantic tokens in
+`.tokens.json` files with the [core contents](../spec/contents.md#what-the-check-verifies) and their
+contrast pairs (the colours read from the brand's roles, starter values for the rest, and starter
+colours of the intents computed to reach 4.5 : 1 on the brand's backgrounds, each marked for the
+organisation to change), `CHANGELOG.md` with an entry for `VERSION`, `extensions.md`, the licence
+texts in `LICENSES/` (a placeholder for a text it does not ship, which `check` warns about),
+`REUSE.toml`, `.gitignore`, `.gitattributes` (LF line endings, releases and licence texts as they
+are) and a section "Commands" in `AGENTS.md` (written, or appended to one without it), and for a
+separate design system `scripts/release`. It never replaces a file and refuses a folder that holds
 more than `external/` (and, embedded, `brand/`, `VERSION` and `CHANGELOG.md`) unless `--force` adds
 the missing files only.
 
@@ -117,6 +117,20 @@ the missing files only.
   from the rule (`!/dist/`, `!/dist/design-system/`).
 - `build` replaces only a missing or empty folder or an earlier release of the same name, and
   never one that is, contains or lies inside the sources, the brand release or the base.
+
+## 📦 scripts/release
+
+A design system in a repository of its own makes its releases with `oc_publish.py` of common, which
+this release ships in `tools/`: a clean tree, the check gate `scripts/check` (or the command after
+`--gate`), the notes from `CHANGELOG.md`, a ZIP of `dist/` and the signed tag. `--dry-run` creates no
+tag, only `--publish` pushes the tag and creates the GitHub release, and a second run completes one
+that broke off. An existing design system copies these lines to `scripts/release`:
+
+```sh
+#!/bin/sh
+cd "$(dirname "$0")/.." || exit 1
+exec python3 -B external/design-system-base/tools/oc_publish.py . --title "Example Co design system" "$@"
+```
 
 ## 🎨 CSS
 

@@ -191,7 +191,9 @@ class Pipeline(unittest.TestCase):
                 "action.default.x-dragged", "surface.raised.x-dragged", "surface.overlay.x-glass",
                 "surface.overlay.x-glass.hover", "border.input.x-invalid", "danger.text.x-dragged",
                 "font.size.x-huge", "data.categorical.x-extra", "font.weight.x-black",
-                "surface.x-glass.hover", "surface.x-glass.x-frosted.hover"]
+                "surface.x-glass.hover", "surface.x-glass.x-frosted.hover",
+                # a role that shares its name with a state (spec/products.md)
+                "border.focus.x-on-action", "border.focus.x-on-action.hover", "content.disabled.x-note"]
         bad = ["action.hover.default", "primary.default", "content.on-primary", "surface.floating",
                "colour.default", "action", "action.bogus.x-glow", "surface.hover",
                "border.input.bogus", "font.weight.heavy", "breakpoint.tiny",
@@ -423,11 +425,11 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / "src" / "example.resolver.json", lambda r: r["modifiers"]["brand"].update(
             contexts={"example": [{"$ref": "../external/brand/tokens/tokens.json"}], "example-night": [
                 {"$ref": "../external/brand-night/tokens/tokens.json"}]}))
-        rerelease(night, lambda m: m["standard"].update(version="0.3.0"))
+        rerelease(night, lambda m: m["standard"].update(version="0.4.0"))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1)
-        self.assertIn("error: external/brand-night/: manifest.json: built with brand-base 0.3.0; "
-                      "this release of design-system-base supports brand-base >=0.1.0 <0.3.0", err)
+        self.assertIn("error: external/brand-night/: manifest.json: built with brand-base 0.4.0; "
+                      "this release of design-system-base supports brand-base >=0.1.0 <0.4.0", err)
         self.assertNotIn("error: external/brand/:", err, "the main brand release passes")
         rerelease(night, lambda m: (m["standard"].update(version="0.1.0"), m["usage"].clear()))
         code, _, err = run("check", ds_dir)
@@ -466,7 +468,7 @@ class Pipeline(unittest.TestCase):
             ["brand: Additional properties are not allowed ('x-own' was unexpected)",
              "brand/slug: 'Example' does not match '^[a-z0-9]+(-[a-z0-9]+)*$'",
              "usage: 'onLight' is a required property"])
-        self.assertIn("manifest schema of brand-base >=0.1.0 <0.3.0", problems[0].hint)
+        self.assertIn("manifest schema of brand-base >=0.1.0 <0.4.0", problems[0].hint)
         # The fields common requires come through the schema of brand-base.
         self.assertIn("(root): 'version' is a required property", [
             p.message for p in ds.brand_manifest_problems(
@@ -489,9 +491,9 @@ class Pipeline(unittest.TestCase):
     def test_the_brand_release_names_a_supported_version_of_brand_base(self):
         low, high = ds.BRAND_BASE_VERSIONS
         self.assertEqual(ds.brand_base_range(), f">={low} <{high}")
-        for version in ("0.1.0", "0.1.7", "0.2.0-rc.1", "0.2.0", "0.2.3"):
+        for version in ("0.1.0", "0.1.7", "0.2.0-rc.1", "0.2.3", "0.3.0", "0.3.1"):
             self.assertTrue(ds.brand_base_supported(version), version)
-        for version in ("0.0.9", "0.1.0-rc.1", "0.3.0-rc.1", "0.3.0", "1.0.0", "0.1", None):
+        for version in ("0.0.9", "0.1.0-rc.1", "0.4.0-rc.1", "0.4.0", "1.0.0", "0.1", None):
             self.assertFalse(ds.brand_base_supported(version), version)
         # The specification states the range, and the vendored brand-base lies in it.
         self.assertIn(f"built with brand-base `{ds.brand_base_range()}`",
@@ -500,8 +502,8 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(vendored["name"], ds.BRAND_BASE)
         self.assertTrue(ds.brand_base_supported(vendored["version"]), vendored["version"])
         # The minor versions whose manifests the shipped schema reads: up to the one after the
-        # vendored brand-base, or after the next minor once it has been announced (0.2.0 adds only
-        # optional fields).
+        # vendored brand-base, or after the next minor once it has been announced (0.2.0 and 0.3.0
+        # only add or loosen fields).
         major, minor, _ = map(int, (ROOT / "external" / "brand-base" / "VERSION").read_text()
                               .strip().split("-")[0].split("."))
         self.assertEqual(low, "0.1.0")
@@ -510,10 +512,10 @@ class Pipeline(unittest.TestCase):
                          .read_text().strip())
         ds_dir = self.copy()
         brand = ds_dir / "external" / "brand"
-        rebuild = "hint: vendor a release of the brand built with brand-base >=0.1.0 <0.3.0"
+        rebuild = "hint: vendor a release of the brand built with brand-base >=0.1.0 <0.4.0"
         cases = {  # a newer brand-base may have a design-system-base for it, an older one not
-            "0.3.0": f"{rebuild}, or vendor a release of design-system-base that supports "
-                     "brand-base 0.3.0\n",
+            "0.4.0": f"{rebuild}, or vendor a release of design-system-base that supports "
+                     "brand-base 0.4.0\n",
             "0.0.9": f"{rebuild} (build the brand again with that brand-base)\n",
         }
         for version, hint in cases.items():
@@ -523,7 +525,7 @@ class Pipeline(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(f"error: external/brand/: manifest.json: built with brand-base "
                               f"{version}; this release of design-system-base supports brand-base "
-                              ">=0.1.0 <0.3.0\n  " + hint, err)
+                              ">=0.1.0 <0.4.0\n  " + hint, err)
         # A version that is no semantic version is the schema's error, not a version of brand-base.
         rerelease(brand, lambda m: m["standard"].update(version="7"))
         code, _, err = run("check", ds_dir)
@@ -718,6 +720,30 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(manifest["standard"]["name"], "openconventions/design-system-base")
         self.assertEqual(ds.oc_release.verify(self.dist), [])
         self.assertIn("catalog/index.html", manifest["files"])
+
+    def test_office_fonts_stay_out_and_subsets_keep_their_range(self):
+        ds_dir = self.copy()
+        brand = ds_dir / "external" / "brand"
+        (brand / "LICENSES" / "LicenseRef-Example-Font.txt").write_text("The general text\n")
+
+        def change(manifest):
+            shipped = [f for f in manifest["fonts"] if f.get("redistribute", True)]
+            shipped[0]["unicodeRange"] = "U+0000-00FF"
+            shipped[1]["web"] = False
+            for asset in manifest["assets"].values():
+                asset.pop("minWidth")  # optional since brand-base 0.3
+
+        rerelease(brand, change)
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        dist = ds_dir / "dist"
+        self.assertEqual([f["file"] for f in json.loads((dist / "json/fonts.json").read_text())["fonts"]],
+                         ["fonts/woff2/example-sans-regular.woff2"])
+        css = (dist / "css/fonts.css").read_text()
+        self.assertEqual(css.count("@font-face"), 1)
+        self.assertIn(";unicode-range:U+0000-00FF}", css)
+        self.assertFalse((dist / "fonts/woff2/example-sans-bold.woff2").exists())
+        self.assertEqual((dist / "LICENSES/LicenseRef-Example-Font.txt").read_text(), "The general text\n")
 
     def test_font_values_are_checked_and_escaped(self):
         manifest = json.loads((FIXTURE / "external" / "brand" / "manifest.json").read_text())

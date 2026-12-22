@@ -17,8 +17,10 @@ This page sets up a design system without an agent. With an agent, use the skill
    design-system-base tag as `external/design-system-base/`: entries in `vendir.yml`, then
    `vendir sync`. The skill's [design-system reference][skill-ds] has them.
 2. Write a design system that checks and builds at once. The owner chooses the licence: an SPDX
-   identifier, or `LicenseRef-<name>` for own terms. `--embedded` writes into `design/` of the one
-   product that uses it. [What `init` writes](reference-tool.md#-init) is in the reference.
+   identifier, or `LicenseRef-<name>` for own terms. `--dark` adds a dark colour scheme from the
+   brand's dark context; without it, the design system is light only. `--embedded` writes into
+   `design/` of the one product that uses it. [What `init` writes](reference-tool.md#-init) is in
+   the reference.
 
    ```sh
    python3 external/design-system-base/tools/ds.py init . --licence <id> --copyright "<year> <holder>"
