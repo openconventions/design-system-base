@@ -6,6 +6,15 @@ All notable changes to this repository are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-23
+
+### Fixed
+
+- `ds.py` runs no Terrazzo from a `.ds-tools/` that is in Git: its code comes from `install`, never
+  from a commit.
+- `check` also names a licence placeholder that `handbook.py init-repository` wrote.
+- `oc_publish.py` refuses a `dist/` that is not completely in Git (common 0.5.1).
+
 ## [0.6.0] - 2026-12-23
 
 ### Changed

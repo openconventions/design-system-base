@@ -80,7 +80,9 @@ system and runs `npm ci --ignore-scripts` there, so neither the vendored base no
 `package.json` is touched. It is the only step that needs network. `.ds-tools/` is git-ignored
 (`install` writes a `.gitignore` into it). `ds.py` uses the Terrazzo next to the base or in
 `.ds-tools/`, never one further up, and refuses a `.ds-tools/` whose package files differ from the
-base's or whose Terrazzo packages have other versions than the pinned ones.
+base's, whose Terrazzo packages have other versions than the pinned ones, or that is in Git. It
+cannot check the code itself: in a design system you got as a folder from someone else, delete
+`.ds-tools/` and run `install` before `check` or `build`.
 
 ## 🚀 init
 

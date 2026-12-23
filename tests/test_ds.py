@@ -836,6 +836,17 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(checked.returncode, 1, checked.stderr)
         self.assertIn("manifest.json: (root): 'usage' is a required property", checked.stderr)
 
+    def test_a_terrazzo_that_came_with_a_commit_is_never_run(self):
+        consumer, base = self.vendored()
+        self.assertFalse(ds.tracked(consumer, ds.DS_TOOLS))  # no repository here
+        git = shutil.which("git")
+        subprocess.run([git, "init", "-q", consumer], check=True)
+        self.assertFalse(ds.tracked(consumer, ds.DS_TOOLS))
+        subprocess.run([git, "-C", consumer, "add", "-f", ds.DS_TOOLS + "/package.json"], check=True)
+        checked = self.run_vendored(base, "check", consumer)
+        self.assertEqual(checked.returncode, 2, checked.stderr)
+        self.assertIn("error: .ds-tools: is in Git; its code must come from `install`", checked.stderr)
+
     def test_a_wrong_terrazzo_or_lock_or_base_is_refused(self):
         consumer, base = self.vendored()
         tools = consumer / ds.DS_TOOLS
