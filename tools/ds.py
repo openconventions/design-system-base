@@ -338,6 +338,16 @@ def check_modules(modules):
     return problems
 
 
+def tracked(folder, name):
+    """Whether Git tracks a file below name in folder; False without Git."""
+    git = shutil.which("git")
+    if git is None:
+        return False
+    done = subprocess.run([git, "-c", "core.fsmonitor=false", "-C", str(folder), "ls-files", "--", name],
+                          capture_output=True, stdin=subprocess.DEVNULL)
+    return done.returncode == 0 and bool(done.stdout.strip())
+
+
 def node_modules(ds_dir):
     """The node_modules with the pinned Terrazzo: the folder that DS_NODE_MODULES names, else next
     to this base (its own repository), else in <ds-dir>/.ds-tools/ as `install` wrote it. Never
@@ -356,6 +366,9 @@ def node_modules(ds_dir):
         if not (tools / "node_modules" / "@terrazzo" / "cli" / "package.json").is_file():
             raise Failure([Finding(DS_TOOLS, "Terrazzo not installed",
                                    f"run `ds.py install {ds_dir}` (needs network once)")], code=2)
+        if tracked(ds_dir, DS_TOOLS):  # node would run code that came with the commit, not from the registry
+            raise Failure([Finding(DS_TOOLS, "is in Git; its code must come from `install`, never from a commit",
+                                   f"run `git rm -r --cached {DS_TOOLS}`, delete the folder and {again}")], code=2)
         for name in ("package.json", "package-lock.json"):
             copy = tools / name
             if not copy.is_file() or copy.read_bytes() != (BASE / name).read_bytes():
@@ -753,8 +766,8 @@ def licence_problems(ds_dir, config):
         return [Finding(CONFIG, f"licence {licence}: no licence text {shown(text)}",
                         f"add LICENSES/{licence}.txt to {repository_root(ds_dir, config)} and "
                         f"{how}")]
-    if oc_tools.holds_placeholder(text, PLACEHOLDER):
-        notify(Finding(posix_relpath(text, ds_dir), "still holds the placeholder of ds.py init",
+    if any(oc_tools.holds_placeholder(text, mark) for mark in (PLACEHOLDER, HANDBOOK_PLACEHOLDER)):
+        notify(Finding(posix_relpath(text, ds_dir), "still holds the placeholder that init wrote",
                        f"replace it with the text of {licence}", level="warning"))
     return []
 
@@ -2026,6 +2039,7 @@ def differences(expected, actual):
 # --- init ---------------------------------------------------------------------------------------
 
 PLACEHOLDER = "Placeholder written by ds.py init"
+HANDBOOK_PLACEHOLDER = "PLACEHOLDER written by handbook.py init"  # a licence text that init-repository wrote
 # What a folder may hold before `init`: version control, vendored releases with vendir's files, the
 # Terrazzo installation; in design/ of a product also the embedded brand and the VERSION and CHANGELOG.md
 # it shares.

@@ -39,7 +39,7 @@ variables, not the brand's `--<cssPrefix>-…` variables of `tokens/brand.css`.
 ## Using the tokens on a page
 
 ```html
-<link rel="stylesheet" href="design-system/css/fonts.css">
+<link rel="stylesheet" href="design-system/css/fonts.css"> <!-- only if the brand ships fonts -->
 <link rel="stylesheet" href="design-system/css/tokens.css">
 <body style="background: var(--ds-surface-default); color: var(--ds-content-default)">
   <section data-theme="dark">…</section>
