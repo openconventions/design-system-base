@@ -89,7 +89,7 @@ what the manifest schema of brand-base asks for, which includes the release mani
 release of design-system-base ships that schema in `schemas/brand-base/v1/manifest.schema.json`, so
 the check needs no network. A brand is not refused because it is newer: the check ignores
 fields it does not know, warns about a brand built with a newer brand-base than the one whose schema
-it ships (0.5) and refuses only one built with a newer major version
+it ships (0.6) and refuses only one built with a newer major version
 ([releases][releases-contract]).
 
 [releases-contract]: common/releases.md#the-dist-contract
