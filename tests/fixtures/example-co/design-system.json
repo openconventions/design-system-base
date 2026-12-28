@@ -16,6 +16,7 @@
       { "foreground": "content.subtle", "background": "surface.default" },
       { "foreground": "content.inverse", "background": "surface.inverse" },
       { "foreground": "content.on-action", "background": "action.default" },
+      { "foreground": "content.on-action", "background": "action.hover" },
       { "foreground": "action.text", "background": "surface.default" },
       { "foreground": "danger.text", "background": "surface.default" },
       { "foreground": "content.on-danger", "background": "danger.default" },

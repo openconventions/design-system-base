@@ -6,6 +6,73 @@ All notable changes to this repository are documented here. The format follows
 
 ## [Unreleased]
 
+What a review of the whole repository found: `check` and `build --since` see more, and a prepared
+repository cannot lead the tool out of its folder.
+
+### Migration
+
+Run `check` with this release; each error names the line to write. Then build again and commit
+`dist/`: the tokens stay the same, the catalogue changes. New errors:
+
+- A design system with the css output needs the contrast pairs `content.default` on
+  `surface.default` (kind `text`) and `border.focus` on `surface.default` (kind `non-text`) in
+  `contrast.pairs`.
+- The `hex` of a colour in another space than `srgb` must match its components: compute it again.
+  The spaces `okhsv` and `lab-d65`, which DTCG 2025.10 does not have and browsers do not read, are
+  refused.
+- The unit `em` is refused, as DTCG 2025.10 has only `px` and `rem`: write a letter spacing of
+  `0.02em` at 40 px as `0.8px`.
+- `$ref` in a token file must start with `#`; name other files as sources of the resolver. The
+  sources, the resolver and `out` lie in the repository; `--out` may still name any folder.
+- `design-system.json`, `VERSION`, the resolver, the licence text and the output folder are no
+  symbolic links: put the file or folder itself there.
+- `build` stops when somebody added files to `dist/` that the release does not list: move them out.
+- `build --since` asks for a major version (before 1.0.0 a minor one) for more changes, see below,
+  and takes only a previous release that matches its manifest.
+- With `.ds-tools/` in a Git repository, `check` and `build` need a working Git. In a container
+  where the folder belongs to another user, give it to the user who runs the tool, or set
+  `DS_NODE_MODULES`.
+
+### Added
+
+- Warnings for colours that are read or seen but in no contrast pair (`content.muted`,
+  `content.subtle`, `content.inverse`, `border.input`, `<intent>.text`), for a `content.on-<x>`
+  without a pair on the hover or pressed state of its fill or with only a `non-text` pair, and for
+  a `$type` that does not fit the name of its token.
+- `build --since` also finds a changed CSS prefix, `$type`, default context or release name and a
+  removed modifier, context, output or other file. The `AGENTS.md` that `init` writes names the
+  option.
+
+### Changed
+
+- For a colour in another space, the contrast ratio is the lower one of the `hex` and the
+  components, because the flat values ship the one and the CSS the other.
+- `install` always starts with an empty `.ds-tools/`, and works with `NODE_ENV=production` and in a
+  product whose npm workspaces name the folder.
+- `build` completes the new release before it replaces the old one, so an interruption leaves no
+  half `dist/`.
+- A Terrazzo that is incomplete or runs longer than five minutes ends with exit code 2.
+- The specification promises no contrast function and no interaction contracts in the catalogue any
+  more: no release had them.
+
+### Fixed
+
+- A `$description` with several lines or a `*/` could remove a variable from `css/tokens.css` or set
+  another one. A value that would break the CSS stops the build.
+- An outdated `hex` hid a contrast that was too low on the web.
+- `ts/tokens.ts` had wrong values for `em`.
+- The catalogue shows a translucent background over the token it lies on, not over the white page,
+  and its tables have headers that screen readers can assign.
+
+### Security
+
+- `init`, `install` and `build` write nothing through a symbolic link of the repository.
+- `check` and `build` read no file through a symbolic link where its content could reach the
+  release or a message, and make no network request for a `$ref`.
+- A committed `.npmrc` in `.ds-tools/` no longer reaches npm, and the guard against a committed
+  Terrazzo no longer trusts a Git that fails.
+- `git`, `npm` and `node` come only from absolute folders of `PATH`, never from the current folder.
+
 ## [0.6.1] - 2026-12-23
 
 ### Fixed

@@ -47,6 +47,8 @@
             pkgs.typos
             pkgs.check-jsonschema
             pkgs.nixfmt
+            pkgs.shellcheck
+            pkgs.ruff
           ];
           # Points Git at .githooks when no hooks folder is set or the one that is set is gone.
           shellHook = ''

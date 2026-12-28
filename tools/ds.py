@@ -20,8 +20,8 @@ contrast in every permutation, scales, the own names listed in extensions.md and
 VERSION in CHANGELOG.md. `build` runs
 the same checks and writes dist/ (json, css, ts, fonts, catalog, licences with REUSE.toml,
 manifest.json, SHA256SUMS); with `--check` it rebuilds in a temporary folder and compares the
-result with <dist> instead, and with `--since` it reports tokens removed since a previous release
-without a major version or an earlier deprecation; `--since` also takes a name map {old name: new
+result with <dist> instead, and with `--since` it reports what breaks products since a previous
+release without a major version, and tokens removed without an earlier deprecation; `--since` also takes a name map {old name: new
 token} for a first migration, checked against the section Migration of CHANGELOG.md. Without `--out`, a separate design system is
 built into dist/ next to design-system.json, an embedded one into dist/design-system/ of its
 product.
@@ -37,7 +37,6 @@ import itertools
 import json
 import math
 import os
-import posixpath
 import re
 import shutil
 import subprocess
@@ -49,6 +48,7 @@ TOOLS = Path(__file__).resolve().parent
 BASE = TOOLS.parent
 sys.dont_write_bytecode = True  # a vendored base must stay identical to its manifest
 sys.path[:0] = [str(TOOLS), str(BASE / "external" / "common" / "tools")]
+import ds_colour  # noqa: E402
 import oc_publish  # noqa: E402
 import oc_release  # noqa: E402
 import oc_tools  # noqa: E402
@@ -117,6 +117,8 @@ REM = 16  # px per rem for flat values
 # Core contents a web product relies on: without them its focus ring or the page's base colours
 # vanish (WCAG 2.4.7), so they are errors when the release has the css output (spec/contents.md).
 WEB_ESSENTIAL = ("surface.default", "content.default", "border.focus", "focus.width")
+# The contrast pairs behind them, (foreground, background, kind): the page's text and its focus ring.
+WEB_PAIRS = [("content.default", "surface.default", "text"), ("border.focus", "surface.default", "non-text")]
 # The core contents of spec/contents.md that the semantic tokens show: a token, or a group
 # (`<name>.*`) with at least one token, what the specification asks for and an example name.
 REQUIRED = [
@@ -228,6 +230,28 @@ def dumps(data):
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
+def program(name):
+    """The full path of a program on PATH (npm.cmd on Windows, which subprocess finds only so), or None.
+    Relative entries of PATH, and on Windows the current folder, do not count: a program there could
+    come with the repository."""
+    folders = [p for p in os.environ.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(p)]
+    found = shutil.which(name, path=os.pathsep.join(folders))
+    return found if found and os.path.isabs(found) else None
+
+
+def passes_link(path):
+    """Whether a symbolic link is on the way to a path, the path itself included."""
+    return os.path.normpath(path) != os.path.realpath(path)
+
+
+def foreign_file(root, path):
+    """Why a file of the design system may not be read, or None: a symbolic link or a path out of its
+    repository could bring any file of the computer into the release or into a message."""
+    if passes_link(path):
+        return "passes a symbolic link"
+    return None if Path(os.path.normpath(path)).is_relative_to(root) else "lies outside the repository"
+
+
 def label(input):
     return ", ".join(f"{k}={v}" for k, v in input.items()) or "default"
 
@@ -288,8 +312,13 @@ def old_names(config):
                     f"instead of {' and '.join(new)}")]
 
 
+OWN_FILE = "put the file itself there: the pipeline reads only files of the repository"
+
+
 def load_config(ds_dir):
     path = ds_dir / CONFIG
+    if path.is_symlink():
+        raise Failure([Finding(CONFIG, "is a symbolic link", OWN_FILE)])
     try:
         config = read_json(path)
     except OSError as error:
@@ -339,13 +368,36 @@ def check_modules(modules):
 
 
 def tracked(folder, name):
-    """Whether Git tracks a file below name in folder; False without Git."""
-    git = shutil.which("git")
-    if git is None:
+    """Whether Git tracks a file below name in folder, in any case of its letters; False outside a
+    repository. When Git cannot say so inside one, the tool stops instead of trusting the folder."""
+    # A repository has a HEAD in .git, or .git is a file that names it, as in a worktree or submodule.
+    if not folder.is_dir() or not any((parent / ".git").is_file() or (parent / ".git" / "HEAD").is_file()
+                                      for parent in (folder, *folder.parents)):
         return False
-    done = subprocess.run([git, "-c", "core.fsmonitor=false", "-C", str(folder), "ls-files", "--", name],
-                          capture_output=True, stdin=subprocess.DEVNULL)
-    return done.returncode == 0 and bool(done.stdout.strip())
+    git = program("git")
+    if git is None:
+        raise Failure([Finding("git", f"not found; it must say whether {name} came with a commit",
+                               "install Git, or set DS_NODE_MODULES to a node_modules with the pinned "
+                               "Terrazzo")], code=2)
+    # Inside a Git hook these variables name another repository or index than the one of the folder.
+    environment = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    done = subprocess.run([git, "-c", "core.fsmonitor=false", "-C", str(folder), "ls-files", "--", f":(icase){name}"],
+                          capture_output=True, stdin=subprocess.DEVNULL, env=environment)
+    if done.returncode:
+        raise Failure([Finding("git", f"cannot say whether {name} came with a commit: "
+                               + done.stderr.decode("utf-8", "replace").strip(),
+                               "make `git ls-files` work in the repository, for example by giving its folder "
+                               "to the user who runs the tool")], code=2)
+    return bool(done.stdout.strip())
+
+
+def refuse_tracked(ds_dir):
+    """Node.js would run code that came with a commit, not from the registry; and `install` must not
+    replace files of the repository."""
+    if tracked(ds_dir, DS_TOOLS):
+        raise Failure([Finding(DS_TOOLS, "is in Git; its code must come from `install`, never from a commit",
+                               f"run `git rm -r --cached {DS_TOOLS}`, delete the folder and run "
+                               f"`ds.py install {ds_dir}` again")], code=2)
 
 
 def node_modules(ds_dir):
@@ -366,9 +418,7 @@ def node_modules(ds_dir):
         if not (tools / "node_modules" / "@terrazzo" / "cli" / "package.json").is_file():
             raise Failure([Finding(DS_TOOLS, "Terrazzo not installed",
                                    f"run `ds.py install {ds_dir}` (needs network once)")], code=2)
-        if tracked(ds_dir, DS_TOOLS):  # node would run code that came with the commit, not from the registry
-            raise Failure([Finding(DS_TOOLS, "is in Git; its code must come from `install`, never from a commit",
-                                   f"run `git rm -r --cached {DS_TOOLS}`, delete the folder and {again}")], code=2)
+        refuse_tracked(ds_dir)
         for name in ("package.json", "package-lock.json"):
             copy = tools / name
             if not copy.is_file() or copy.read_bytes() != (BASE / name).read_bytes():
@@ -387,24 +437,31 @@ NODE_HINT = ("enter the dev shell, or install Node.js 20.12 or later, which Terr
 
 
 def install(ds_dir):
-    """Copies the base's package files into <ds-dir>/.ds-tools/ and runs `npm ci` there."""
+    """Copies the base's package files into a new <ds-dir>/.ds-tools/ and runs `npm ci` there. Nothing
+    of an earlier folder stays: a link in it would lead out of the repository, and npm would read a
+    .npmrc."""
     check_base()
     tools = ds_dir / DS_TOOLS
-    tools.mkdir(parents=True, exist_ok=True)
+    if tools.is_symlink():
+        raise Failure([Finding(DS_TOOLS, "is a symbolic link; `install` would write to the folder it names",
+                               f"delete the link and run `ds.py install {ds_dir}` again")], code=2)
+    refuse_tracked(ds_dir)
+    npm = program("npm")
+    if npm is None:
+        raise Failure([Finding("npm", "not found", f"{NODE_HINT}, with npm")], code=2)
+    if tools.exists():
+        shutil.rmtree(tools)
+    tools.mkdir(parents=True)
     write(tools / ".gitignore", "# Written by ds.py install; the installation stays out of Git.\n*\n")
     for name in ("package.json", "package-lock.json"):
         shutil.copyfile(BASE / name, tools / name)
-    command = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+    # The packages are devDependencies, which NODE_ENV=production leaves out; and a product whose
+    # `workspaces` name this folder must not become the project that npm installs.
+    command = ["npm", "ci", "--ignore-scripts", "--include=dev", "--workspaces=false", "--no-audit", "--no-fund"]
     # With --json, stdout carries only the findings: npm's output goes into a failure's message.
     quiet = ({"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace"}
              if _COLLECTED is not None else {})
-    npm = shutil.which("npm")  # npm.cmd on Windows, which subprocess finds only by its full path
-    try:
-        if npm is None:
-            raise FileNotFoundError("npm")
-        run = subprocess.run([npm, *command[1:]], cwd=tools, check=False, **quiet)
-    except FileNotFoundError:
-        raise Failure([Finding("npm", "not found", f"{NODE_HINT}, with npm")], code=2)
+    run = subprocess.run([npm, *command[1:]], cwd=tools, check=False, **quiet)
     if run.returncode:
         output = ((run.stdout or "") + (run.stderr or "")).strip()[-2000:]
         raise Failure([Finding(tools, f"`{' '.join(command)}` failed" + (f": {output}" if output
@@ -427,6 +484,11 @@ def entry(modules, package, subpath="."):
     return (modules / package / target).resolve().as_uri()
 
 
+TERRAZZO_TIMEOUT = 300  # seconds; a run takes a few, and a hanging one must not block CI
+# What Node.js writes when the installation is broken, not the token files.
+BROKEN_MODULES = re.compile(r"ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|Cannot find (?:package|module) ")
+
+
 def terrazzo(modules, workdir, resolver, imports, plugins):
     """Writes a Terrazzo configuration into workdir, runs `tz build` and returns the output dir."""
     out = workdir / "out"
@@ -441,19 +503,25 @@ def terrazzo(modules, workdir, resolver, imports, plugins):
     config = workdir / "terrazzo.config.mjs"
     write(config, "\n".join(lines) + "\n")
     cli = modules / "@terrazzo" / "cli" / "bin" / "cli.js"
-    node = shutil.which("node")
+    node = program("node")
+    if node is None:
+        raise Failure([Finding("node", "not found", NODE_HINT)], code=2)
     try:
-        if node is None:
-            raise FileNotFoundError("node")
         run = subprocess.run(
             [node, str(cli), "build", "--config", str(config)],
             cwd=workdir, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            check=False,
+            check=False, timeout=TERRAZZO_TIMEOUT,
         )
-    except FileNotFoundError:
-        raise Failure([Finding("node", "not found", NODE_HINT)], code=2)
+    except subprocess.TimeoutExpired:
+        raise Failure([Finding("Terrazzo", f"did not finish within {TERRAZZO_TIMEOUT} seconds and was "
+                               "stopped", "run the command again; if it hangs again, reduce the "
+                               "modifiers and contexts of the resolver, whose permutations multiply")], code=2)
     if run.returncode:
         output = (run.stdout + run.stderr).strip()
+        if run.returncode < 0 or BROKEN_MODULES.search(output):  # ended by a signal, or not complete
+            raise Failure([Finding("Terrazzo", f"cannot run: {output or f'signal {-run.returncode}'}",
+                                   "install the pinned Terrazzo again: run `ds.py install`, or build the "
+                                   f"folder of {NODE_MODULES_ENV} again")], code=2)
         raise Failure([Finding(resolver.name, f"Terrazzo failed: {output}", "fix the token file "
                                "or reference Terrazzo names: every source must be DTCG 2025.10 "
                                "and every reference must resolve")])
@@ -462,9 +530,18 @@ def terrazzo(modules, workdir, resolver, imports, plugins):
     return out
 
 
+def resolver_path(ds_dir, config):
+    """The resolver file of the configuration, which must be a file of the repository."""
+    path = ds_dir / config["resolver"]
+    problem = foreign_file(repository_root(ds_dir, config), path)
+    if problem:
+        raise Failure([Finding(CONFIG, f"resolver {config['resolver']} {problem}", OWN_FILE)])
+    return path.resolve()
+
+
 def resolve(ds_dir, config, modules, workdir):
     """Every permutation's semantic tokens, resolved by Terrazzo (tools/terrazzo.mjs)."""
-    resolver = (ds_dir / config["resolver"]).resolve()
+    resolver = resolver_path(ds_dir, config)
     imports = [("{ resolvedPlugin }", (TOOLS / "terrazzo.mjs").as_uri())]
     out = terrazzo(modules, workdir / "resolve", resolver, imports, "resolvedPlugin()")
     return read_json(out / "resolved.json")
@@ -622,7 +699,6 @@ def system_setting_problems(config, modifiers, vocabulary):
     taken = {query: f"{m}={c}" for (m, c), query in MEDIA.items()}
     for name, contexts in config.get("systemSettings", {}).items():
         for context, query in contexts.items():
-            where = f"{CONFIG}: systemSettings: {name}={context}"
             at = f"{CONFIG}#/systemSettings/{name}/{context}"
             problem = lambda message, hint: Finding(at, message, hint)
             if query in taken:
@@ -669,7 +745,6 @@ def read_extensions(ds_dir):
             entry = None  # a blank or unindented line ends the entry
     listed, problems = {}, []
     for number, name, reason in entries:
-        where = f"{EXTENSIONS}:{number}: {name}"
         problem = lambda message, hint: Finding(f"{EXTENSIONS}:{number}", f"{name}: {message}", hint)
         if not SEGMENT.fullmatch(name):
             problems.append(problem("not an own name (lower-case ASCII letters, digits, hyphens)",
@@ -739,10 +814,24 @@ def default_out(ds_dir, config):
     of a separate design system and dist/design-system/ of the product of an embedded one
     (spec/outputs.md)."""
     if "out" in config:
-        return (ds_dir / config["out"]).resolve()
+        return Path(os.path.normpath(ds_dir / config["out"]))
     if placement(config) == "embedded":
         return ds_dir.parent / "dist" / "design-system"
     return ds_dir / "dist"
+
+
+def out_folder(ds_dir, config, given=None):
+    """The folder of the release: `given` with --out, relative to the caller's folder, else the
+    default, which lies in the repository. A symbolic link in the repository is never followed there."""
+    out, root = Path(os.path.abspath(given)) if given else default_out(ds_dir, config), repository_root(ds_dir, config)
+    if not given and not out.is_relative_to(root):
+        raise Failure([Finding(CONFIG, f"out {config['out']} lies outside the repository", "name a folder of the "
+                               "repository in out, or pass --out for one elsewhere")])
+    link = out if out.is_symlink() else oc_tools.link_below(root, out) if out.is_relative_to(root) else None
+    if link:
+        raise Failure([Finding(link, "is a symbolic link; a release is written and compared only in a folder "
+                               "itself", "delete the link and run the build again, or pass --out")])
+    return out.resolve()
 
 
 def embedded_problems(ds_dir, config):
@@ -760,6 +849,10 @@ def licence_text(ds_dir, config):
 
 def licence_problems(ds_dir, config):
     text, licence = licence_text(ds_dir, config), config["licence"]
+    problem = foreign_file(repository_root(ds_dir, config), text)
+    if problem:  # the release would hold what the link points to
+        return [Finding(CONFIG, f"licence {licence}: {shown(text)} {problem}",
+                        f"put the text itself into LICENSES/{licence}.txt, and LICENSES/ itself into the repository")]
     if not text.is_file():
         how = ("write the organisation's terms into it" if licence.startswith("LicenseRef-")
                else f"copy the official text, for example with `reuse download {licence}`")
@@ -795,30 +888,33 @@ def reuse_toml(config, fonts):
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
-def rgba(value):
+def rgba(value, css=False):
     """sRGB components and alpha of a DTCG colour, from the value a release ships: the `hex` if
-    given (it must match sRGB components within one step per channel, as in brand-base), else the
-    sRGB components; other colour spaces need their hex fallback."""
+    given, else the sRGB components; other colour spaces need their hex fallback. The hex must match
+    the components (spec/checks.md): within one step per channel, as in brand-base, or in another
+    colour space within the just-noticeable difference of the colour clipped or gamut-mapped to
+    sRGB. With css, a colour of another space as css/tokens.css shows it, which writes its components."""
     if not isinstance(value, dict):
         raise ValueError(f"not a DTCG colour object: {value!r}")
-    given = value.get("hex")
+    given, space = value.get("hex"), value.get("colorSpace")
     if given is not None and not HEX.fullmatch(str(given)):
         raise ValueError(f"hex {given!r} is not #rrggbb")
-    if value.get("colorSpace") == "srgb":
-        rgb = [0.0 if c == "none" else float(c) for c in value["components"]]
-        if len(rgb) != 3:
-            raise ValueError("an sRGB colour needs three components")
-        if given is not None:
-            computed = [round(min(max(c, 0), 1) * 255) for c in rgb]
-            if any(abs(int(given[i : i + 2], 16) - c) > 1 for i, c in zip((1, 3, 5), computed)):
-                raise ValueError(f"hex {given} does not match the components "
-                                 f"(#{''.join(f'{c:02x}' for c in computed)})")
-    elif given is None:
-        raise ValueError(f"colour space {value.get('colorSpace')!r} without an sRGB hex fallback")
+    components = [0.0 if c == "none" else float(c) for c in value["components"]]
+    if len(components) != 3:
+        raise ValueError("a colour needs three components")
+    rgb = ds_colour.to_srgb(space, components)
+    if space != "srgb" and given is None:
+        raise ValueError(f"colour space {space!r} without an sRGB hex fallback")
+    mapped = ds_colour.clip(rgb) if space == "srgb" else ds_colour.gamut_mapped(rgb)
     if given is not None:
-        rgb = [int(given[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        fallback = [int(given[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        shown = [mapped] if space == "srgb" else [mapped, ds_colour.clip(rgb)]
+        if not any(all(abs(round(a * 255) - round(b * 255)) <= 1 for a, b in zip(fallback, c))
+                   or space != "srgb" and ds_colour.difference(fallback, c) <= ds_colour.JND for c in shown):
+            raise ValueError(f"hex {given} does not match the components ({hex_colour(mapped)})")
+        rgb = fallback
     alpha = value.get("alpha", 1)
-    return rgb, 1.0 if alpha == "none" else float(alpha)
+    return mapped if css and space != "srgb" else rgb, 1.0 if alpha == "none" else float(alpha)
 
 
 def colours_of(token):
@@ -847,9 +943,10 @@ def colour_problems(resolved):
                     rgba(value)
             except (KeyError, TypeError, ValueError) as error:
                 problems.append(Finding(f"{token_id} [{where}]", str(error), f"give {token_id} an "
-                                        "sRGB colour whose hex, if given, matches its components, "
-                                        "or the hex fallback of its colour space, in this "
-                                        "permutation"))
+                                        "sRGB colour, or a colour of another space of DTCG "
+                                        "2025.10 with its sRGB fallback as hex; a hex must match "
+                                        "the components, so compute it again or remove it from an "
+                                        "sRGB colour"))
     return problems
 
 
@@ -863,11 +960,24 @@ luminance = oc_tools.relative_luminance  # WCAG 2.2, shared with brand.py so tha
 ratio = oc_tools.contrast_ratio
 
 
-def colour(tokens, token_id):
+def colour(tokens, token_id, css=False):
     token = tokens.get(token_id)
     if not token or token["$type"] != "color":
         raise ValueError(f"{token_id} is not a colour token")
-    return rgba(token["$value"])
+    return rgba(token["$value"], css)
+
+
+def pair_colours(tokens, pair, css=False):
+    """The foreground and the opaque background of a contrast pair: a translucent background lies
+    over the pair's `over` token."""
+    under = pair.get("over", "surface.default")
+    fg, bg = colour(tokens, pair["foreground"], css), colour(tokens, pair["background"], css)
+    if bg[1] < 1:
+        base = colour(tokens, under, css)
+        if base[1] < 1:
+            raise ValueError(f"{under} under a translucent background must be opaque")
+        bg = over(bg, base)
+    return fg, bg
 
 
 def contrast(resolved, config):
@@ -884,13 +994,8 @@ def contrast(resolved, config):
         for permutation in resolved["permutations"]:
             tokens, where = permutation["tokens"], label(permutation["input"])
             name = f"{pair['foreground']} on {pair['background']} [{where}]"
-            try:
-                fg, bg = colour(tokens, pair["foreground"]), colour(tokens, pair["background"])
-                if bg[1] < 1:
-                    base = colour(tokens, under)
-                    if base[1] < 1:
-                        raise ValueError(f"{under} under a translucent background must be opaque")
-                    bg = over(bg, base)
+            try:  # the flat values ship the hex, the CSS the components: the lower ratio counts
+                shipped = [pair_colours(tokens, pair, css) for css in (False, True)]
             except (ValueError, KeyError) as error:
                 if "must be opaque" in str(error):
                     hint = f"make {under} opaque, or set the pair's over in {CONFIG} to an opaque token"
@@ -901,7 +1006,7 @@ def contrast(resolved, config):
                     hint = "give both colours an sRGB value, with a hex that matches its components"
                 problems.append(Finding(name, str(error), hint))
                 continue
-            value = ratio(over(fg, bg)[0], bg[0])
+            value = min(ratio(over(fg, bg)[0], bg[0]) for fg, bg in shipped)
             shown = math.floor(value * 100) / 100
             entry["permutations"].append(
                 {"input": permutation["input"], "ratio": shown, "pass": value >= minimum}
@@ -920,11 +1025,40 @@ def contrast(resolved, config):
 
 def px(value):
     """A DTCG dimension in px (rem at 16 px)."""
-    return value["value"] * (REM if value["unit"] in ("rem", "em") else 1)
+    return value["value"] * (REM if value["unit"] == "rem" else 1)
 
 
 def ms(value):
     return value["value"] * (1000 if value["unit"] == "s" else 1)
+
+
+def units_of(value):
+    """Every dimension or duration inside a token's value, as (property or None, {value, unit})."""
+    if isinstance(value, dict) and set(value) == {"value", "unit"}:
+        return [(None, value)]
+    if isinstance(value, dict):
+        return [(name, found) for name, part in value.items() for _, found in units_of(part)]
+    return [found for part in value for found in units_of(part)] if isinstance(value, list) else []
+
+
+def unit_problems(resolved):
+    """DTCG 2025.10 knows px and rem for a dimension; Terrazzo also takes em, which has no value
+    outside CSS, because it depends on the font size around it."""
+    found = {}
+    for permutation in resolved["permutations"]:
+        for token_id, token in permutation["tokens"].items():
+            for name, value in units_of(token["$value"]):
+                if value["unit"] != "em":
+                    continue
+                size = token["$value"].get("fontSize") if token["$type"] == "typography" else None
+                hint = "write it in px or rem"
+                if name in ("letterSpacing", "lineHeight") and size and size["unit"] != "em":
+                    hint += (f", for the font size of {token_id} "
+                             f"{number(value['value'] * size['value'])}{size['unit']}")
+                found.setdefault((token_id, name), Finding(
+                    token_id, f"{name + ': ' if name else ''}{value['value']}em is no dimension of DTCG "
+                    "2025.10, which has px and rem", hint))
+    return list(found.values())
 
 
 def magnitude(token):
@@ -1178,7 +1312,10 @@ def resolver_files(resolver):
         if not (isinstance(s, dict) and isinstance(s.get("$ref"), str) and not s["$ref"].startswith("#"))
     )
     modifiers = data.get("modifiers", {})
+    every = [s for v in data.get("sets", {}).values() for s in v.get("sources", [])]
+    every += [s for m in modifiers.values() for c in m["contexts"].values() for s in c]
     return {
+        "refs": [s["$ref"] for s in every if isinstance(s, dict) and "$ref" in s],
         "sets": {n: refs(v.get("sources", [])) for n, v in data.get("sets", {}).items()},
         "modifiers": {
             n: [f for c in v.get("contexts", {}).values() for f in refs(c)]
@@ -1239,11 +1376,39 @@ def source_ref_problems(data, resolver):
                                     "JSON file", "write the source as a relative path to a .json "
                                     "file, without scheme, fragment, query or escapes"))
             continue
-        joined = os.path.join(resolver.parent, ref)
-        if os.path.normpath(joined) != os.path.realpath(joined):
+        if passes_link(os.path.join(resolver.parent, ref)):
             problems.append(Finding("resolver", f"source {ref!r} passes a symbolic link",
                                     "point the source to the file itself, not through a symbolic "
                                     "link"))
+    return problems
+
+
+def reference_problems(files, resolver, repository, brand):
+    """Every source lies in the repository or in the brand release, and every `$ref` in it stays in its
+    file: Terrazzo would fetch a URL and open any other file, also outside the repository. Reads the
+    keys as they stand, so a second `$ref` of one object counts too."""
+    sources = {p for key in ("sets", "modifiers") for paths in files[key].values() for p in paths}
+    problems = [Finding("resolver", f"source {shown(path)} lies outside the repository", "copy the file into the "
+                        "repository, or vendor it there as a release")
+                for path in sorted(sources)
+                if not any(path.is_relative_to(root) for root in (repository, *([brand["dir"]] if brand else [])))]
+    if problems:
+        return problems
+    for path in sorted(sources | {resolver}):
+        references = []
+
+        def collect(pairs):
+            references.extend(v for k, v in pairs if k == "$ref" and isinstance(v, str) and not v.startswith("#"))
+            return dict(pairs)
+        try:
+            json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=collect)
+        except (OSError, ValueError) as error:
+            problems.append(Finding(path, f"is no plain JSON file: {error}", f"create {shown(path)} or fix its JSON "
+                                    "syntax"))
+        allowed = files["refs"] if path == resolver else []
+        problems += [Finding(path, f"$ref {ref!r} leads out of the file", "refer to a token with {its.name} or with "
+                             "a pointer #/… in the file; only the sources of the resolver name other files")
+                     for ref in references if ref not in allowed]
     return problems
 
 
@@ -1352,6 +1517,79 @@ def fill_problems(resolved, config):
     return problems
 
 
+def pair_problems(resolved, config):
+    """Contrast pairs of vocabulary names that are missing (spec/checks.md): those of WEB_PAIRS are
+    errors when the release has the css output, because every web page stands on them; the others are
+    warnings."""
+    ids = {i for p in resolved["permutations"] for i in p["tokens"]}
+    intents = read_json(BASE / "vocabulary" / "v1.json")["intents"]
+    web, kinds = "css" in config.get("outputs", []), {}
+    for pair in config["contrast"]["pairs"]:
+        kinds.setdefault((pair["foreground"], pair["background"]), set()).add(pair.get("kind", "text"))
+    paired, problems = {foreground for foreground, _ in kinds}, []
+
+    def missing(foreground, background, message, kind="text", level="warning"):
+        pair = {"foreground": foreground, "background": background, **({"kind": kind} if kind != "text" else {})}
+        problems.append(Finding(foreground, message, f"add {json.dumps(pair)} to contrast.pairs in {CONFIG}",
+                                level=level))
+
+    for foreground, background, kind in WEB_PAIRS:
+        found = kinds.get((foreground, background), set())
+        if {foreground, background} <= ids and not (found if kind == "non-text" else kind in found):
+            missing(foreground, background, f"no contrast pair of the kind {kind} with {background} in {CONFIG}"
+                    + (", which every web page needs" if web else ""), kind, "error" if web else "warning")
+    for token_id in sorted(ids - {foreground for foreground, _, _ in WEB_PAIRS}):
+        category, _, role = token_id.partition(".")
+        if re.fullmatch(r"content\.on-[^.]+", token_id):
+            fill = role.removeprefix("on-")
+            if kinds.get((token_id, f"{fill}.default")) == {"non-text"}:
+                missing(token_id, f"{fill}.default", f"has only a non-text pair with {fill}.default, so its text may "
+                        "be unreadable")
+            for state in ("hover", "pressed"):
+                if f"{fill}.{state}" in ids and (token_id, f"{fill}.{state}") not in kinds:
+                    missing(token_id, f"{fill}.{state}", f"no contrast pair with {fill}.{state}")
+        elif token_id not in paired and (
+                token_id == "border.input" or role == "text" and category in intents
+                or category == "content" and role in ("muted", "subtle", "inverse")):  # WCAG 1.4.3 exempts disabled
+            surface = "surface.inverse" if role == "inverse" else "surface.default"
+            missing(token_id, surface, "in no contrast pair, so nothing checks that it can be read or seen",
+                    "non-text" if category == "border" else "text")
+    return problems
+
+
+# The $type of the tokens of a vocabulary name: the first pattern that matches counts.
+COLOURS = "surface|neutral|brand|action|info|success|warning|danger|link|data|decorative"
+TYPES = [(re.compile(pattern), kinds) for pattern, kinds in (
+    (r"border\.width.*|(space|radius|size|focus|breakpoint)\..+|font\.size\..+", ("dimension",)),
+    (r"shadow\.color|content\..+", ("color",)),
+    (rf"({COLOURS})\..+", ("color", "gradient")),
+    (r"border\..+", ("color", "border")),
+    (r"shadow\..+", ("shadow",)),
+    (r"font\.weight\..+", ("fontWeight", "number")),
+    (r"font\.line-height\..+|layout\..+", ("number", "dimension")),
+    (r"font\..+", ("fontFamily",)),
+    (r"text\..+", ("typography",)),
+    (r"duration\..+", ("duration",)),
+    (r"easing\..+", ("cubicBezier",)),
+    (r"(layer|opacity)\..+", ("number",)),
+)]
+
+
+def type_problems(resolved, own):
+    """Warnings for a token whose $type does not fit its name, such as a radius that is a colour;
+    names with an own part are free."""
+    found = {}
+    for permutation in resolved["permutations"]:
+        for token_id, token in permutation["tokens"].items():
+            fitting = next((kinds for pattern, kinds in TYPES if pattern.fullmatch(token_id)), None)
+            if (fitting and token["$type"] not in fitting and token_id not in found
+                    and not any(part.removeprefix("on-").startswith(own) for part in token_id.split("."))):
+                found[token_id] = Finding(
+                    token_id, f"has the $type {token['$type']}, not {' or '.join(fitting)}, as its name says",
+                    f"give {token_id} a value of the $type {fitting[0]}, or rename it for what it is", level="warning")
+    return list(found.values())
+
+
 def required_problems(resolved, config=None):
     """The core contents of spec/contents.md: every core token and group, at least one modifier (a
     mode context) and a $description on every semantic token. They are warnings, except the tokens
@@ -1422,13 +1660,15 @@ def analyse(ds_dir, workdir, release=False):
             notify(Finding(problem.where, f"{problem.message}; build fails without it", problem.hint, level="warning"))
     brand = find_brand(ds_dir, config)
     fonts = brand_fonts(brand)
-    resolver = (ds_dir / config["resolver"]).resolve()
+    resolver = resolver_path(ds_dir, config)
     if not resolver.is_file():
         raise Failure([Finding(CONFIG, f"resolver {config['resolver']} not found", "create the "
                                f"resolver file, or point resolver in {CONFIG} to it")])
     files = resolver_files(resolver)
+    repository = repository_root(ds_dir, config)
     problems = brand_set_problems(files, config, brand)
-    problems += brand_modifier_problems(files, repository_root(ds_dir, config), brand)
+    problems += brand_modifier_problems(files, repository, brand)
+    problems = problems or reference_problems(files, resolver, repository, brand)
     if problems:
         raise Failure(problems)
     resolved = resolve(ds_dir, config, node_modules(ds_dir), workdir)
@@ -1453,10 +1693,11 @@ def analyse(ds_dir, workdir, release=False):
         problems += [Finding(" and ".join(same), f"both become the {kind} name {name}",
                              f"rename one of {', '.join(same)}")
                      for name, same in seen.items() if len(same) > 1]
-    problems += colour_problems(resolved)
+    problems += colour_problems(resolved) + unit_problems(resolved)
     report, misses = contrast(resolved, config)
     problems += misses + fill_problems(resolved, config)
-    for finding in scale_problems(resolved) + required_problems(resolved, config):
+    for finding in (scale_problems(resolved) + required_problems(resolved, config) + pair_problems(resolved, config)
+                    + type_problems(resolved, vocabulary["ownPrefix"])):
         if finding.level == "error":
             problems.append(finding)
         else:
@@ -1560,6 +1801,7 @@ def build_css(ds_dir, config, resolved, modules, workdir):
     for e in entries:
         if e["include"] is not None:
             e["include"] = [i for i in e["include"] if i in ids]
+        e["label"] = e["label"].replace("*/", "* /")  # it becomes a comment
     entries = [e for e in entries if e["include"] is None or e["include"]]
     prefix = config.get("cssPrefix", "ds")
     deprecated = {i: f"Deprecated: {note}" if note else "Deprecated."
@@ -1573,12 +1815,18 @@ def build_css(ds_dir, config, resolved, modules, workdir):
     imports = [
         ("css", entry(modules, "@terrazzo/plugin-css")),
         ("{ transformCSSValue }", entry(modules, "@terrazzo/token-tools", "./css")),
-        ("{ cssOptions }", (TOOLS / "terrazzo.mjs").as_uri()),
+        ("{ cssOptions, withoutComments }", (TOOLS / "terrazzo.mjs").as_uri()),
     ]
-    plugin = f"css(cssOptions({json.dumps(data)}, transformCSSValue))"
-    resolver = (ds_dir / config["resolver"]).resolve()
-    out = terrazzo(modules, workdir / "css", resolver, imports, plugin)
-    return (out / "tokens.css").read_text(encoding="utf-8")
+    plugin = f"withoutComments(css(cssOptions({json.dumps(data)}, transformCSSValue)))"
+    out = terrazzo(modules, workdir / "css", resolver_path(ds_dir, config), imports, plugin)
+    css = (out / "tokens.css").read_text(encoding="utf-8")
+    written = set(re.findall(r"^\s*(--[\w-]+):", css, flags=re.M))
+    lost = [i for i in ids if not any(name == variable or name.startswith(f"{variable}-") for name in written
+                                      for variable in [f"--{prefix}-{i.replace('.', '-')}"])]
+    if lost:
+        raise Failure([Finding(i, f"has no variable in {OUTPUTS['css']}", f"give {i} a value of a DTCG 2025.10 type "
+                               "that CSS can hold") for i in lost])
+    return css
 
 
 def number(value):
@@ -1737,7 +1985,7 @@ def build_catalog(config, version, resolved, report, fonts):
         ".swatch{display:flex;gap:8px;align-items:center;font-size:13px}",
         ".chip{flex:none;width:40px;height:40px;border-radius:6px;box-shadow:inset 0 0 0 1px #8888}",
         "table{border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;text-align:left;"
-        "border-bottom:1px solid #ddd;vertical-align:top}",
+        "border-bottom:1px solid #ddd;vertical-align:top}th[scope=row]{font-weight:400}",
         ".sample{display:inline-block;padding:2px 8px;border-radius:4px;margin-right:6px;font-weight:600}",
         ".fail{color:#b00020;font-weight:700}code{font-size:12px}",
         "</style>", "</head>", "<body>",
@@ -1764,21 +2012,21 @@ def build_catalog(config, version, resolved, report, fonts):
                 f"<span><code>{e(token_id)}</code><br>{hex_colour(rgb)}{note}</span></div>"
             )
         out += ["</div>", "</section>"]
-    out += ["<h2>Contrast</h2>", "<table>", "<tr><th>Pair</th><th>Kind</th>"]
-    out[-1] += "".join(f"<th>{e(label(p['input']))}</th>" for p in perms) + "</tr>"
+    column = lambda text: f'<th scope="col">{e(text)}</th>'
+    out += ["<h2>Contrast</h2>", "<table>",
+            f"<tr>{''.join(map(column, ['Pair', 'Kind', *(label(p['input']) for p in perms)]))}</tr>"]
     for pair in report["pairs"]:
         cells = []
         for p, result in zip(perms, pair["permutations"]):
-            fg = flat(p["tokens"][pair["foreground"]], None)
-            bg = flat(p["tokens"][pair["background"]], None)
+            fg, bg = (hex_colour(*c) for c in pair_colours(p["tokens"], pair))
             mark = "" if result["pass"] else ' class="fail"'
             cells.append(
                 f'<td><span class="sample" style="color:{fg};background:{bg}">Aa</span>'
                 f"<span{mark}>{result['ratio']}</span></td>"
             )
         out.append(
-            f"<tr><td><code>{e(pair['foreground'])}</code> on <code>{e(pair['background'])}</code>"
-            f"</td><td>{e(pair['kind'])} ≥ {pair['minimum']}</td>{''.join(cells)}</tr>"
+            f"<tr><th scope=\"row\"><code>{e(pair['foreground'])}</code> on "
+            f"<code>{e(pair['background'])}</code></th><td>{e(pair['kind'])} ≥ {pair['minimum']}</td>{''.join(cells)}</tr>"
         )
     out += ["</table>", "<h2>Type</h2>", f"<p>Default permutation: {e(label(default))}.</p>", "<table>"]
     tokens = next(p["tokens"] for p in perms if p["input"] == default)
@@ -1792,8 +2040,8 @@ def build_catalog(config, version, resolved, report, fonts):
         style = (f"font-family:{family};font-size:{t['fontSize']}px;"
                  f"font-weight:{weight};line-height:{t['lineHeight']}px")
         out.append(
-            f"<tr><td><code>{e(token_id)}</code><br>{t['fontSize']}/{t['lineHeight']} · "
-            f'{e(str(t["fontWeight"]))}</td><td style="{e(style)}">The quick brown fox jumps over '
+            f"<tr><th scope=\"row\"><code>{e(token_id)}</code><br>{t['fontSize']}/{t['lineHeight']} · "
+            f'{e(str(t["fontWeight"]))}</th><td style="{e(style)}">The quick brown fox jumps over '
             "the lazy dog</td></tr>"
         )
     out += ["</table>", "</body>", "</html>", ""]
@@ -1803,6 +2051,8 @@ def build_catalog(config, version, resolved, report, fonts):
 def design_version(ds_dir):
     """The release version: the SemVer in the VERSION file next to design-system.json."""
     path = ds_dir / "VERSION"
+    if path.is_symlink():
+        raise Failure([Finding("VERSION", "is a symbolic link", OWN_FILE)])
     if not path.is_file():
         raise Failure([Finding("VERSION", f"no VERSION file next to {CONFIG}", f"write the "
                                f"release version, such as 0.1.0, into {path}")])
@@ -1836,15 +2086,50 @@ def changelog_entry(ds_dir, version):
 breaking = oc_tools.breaking  # a higher major, or a higher minor below 1.0.0
 
 
-def released_tokens(release):
-    """The tokens of a design-system release as {token: deprecated?}, from its json/tokens.json,
-    and its version."""
-    data = read_json(release / "json" / "tokens.json")
+def released(release):
+    """What products use of a design-system release: its name and version, the tokens as {token:
+    {"types", "deprecated"}}, the modifiers, the files and the prefix of the CSS variables (None
+    without the css output), which css/tokens.css itself shows, also in an older release."""
+    data, manifest = read_json(release / OUTPUTS["json"]), read_json(release / oc_release.MANIFEST)
     tokens = {}
     for permutation in data["permutations"]:
         for token_id, token in permutation["tokens"].items():
-            tokens[token_id] = tokens.get(token_id, False) or bool(token.get("$deprecated"))
-    return tokens, data["version"]
+            entry = tokens.setdefault(token_id, {"types": set(), "deprecated": False})
+            entry["types"].add(token["$type"])
+            entry["deprecated"] |= bool(token.get("$deprecated"))
+    css = release / OUTPUTS["css"]
+    prefix = re.search(r"^\s*--([a-z][a-z0-9]*)-", css.read_text(encoding="utf-8"), re.M) if css.is_file() else None
+    return {"name": manifest["name"], "version": data["version"], "tokens": tokens, "modifiers": data["modifiers"],
+            "files": set(manifest["files"]), "prefix": prefix and prefix[1]}
+
+
+def breaking_changes(before, after):
+    """What breaks products besides a removed token, each as (where, what happened, what to keep).
+    Licence texts may go: they follow the licences of the files."""
+    changes = []
+    if before["name"] != after["name"]:
+        changes.append(("release", f"renamed from {before['name']} to {after['name']}", "the name of the release"))
+    if before["prefix"] and after["prefix"] and before["prefix"] != after["prefix"]:
+        changes.append(("cssPrefix", f"every CSS variable renamed from --{before['prefix']}-… to "
+                        f"--{after['prefix']}-…", f"cssPrefix {before['prefix']}"))
+    for name, modifier in before["modifiers"].items():
+        now = after["modifiers"].get(name)
+        if now is None:
+            changes.append((f"modifier {name}", "removed", "the modifier"))
+            continue
+        changes += [(f"modifier {name}", f"context {context} removed", "the context")
+                    for context in modifier["contexts"] if context not in now["contexts"]]
+        if modifier["default"] in now["contexts"] and modifier["default"] != now["default"]:
+            changes.append((f"modifier {name}", f"default changed from {modifier['default']} to {now['default']}",
+                            f"the default {modifier['default']}"))
+    for token_id in sorted(set(before["tokens"]) & set(after["tokens"])):
+        old, new = (sorted(release["tokens"][token_id]["types"]) for release in (before, after))
+        if old != new:
+            changes.append((token_id, f"$type changed from {', '.join(old)} to {', '.join(new)}",
+                            f"the $type {', '.join(old)}"))
+    changes += [(file, "file removed from the release", "the file, or the output that writes it")
+                for file in sorted(before["files"] - after["files"]) if not file.endswith(".txt")]
+    return changes
 
 
 def read_names(path):
@@ -1885,12 +2170,14 @@ def mentions(line, name):
 
 def since_problems(previous, names, fresh, ds_dir):
     """Tokens of the previous release that the new one removes without a breaking version or
-    without an earlier `$deprecated`; a breaking version needs migration notes in CHANGELOG.md.
+    without an earlier `$deprecated`, and its other breaking changes without a breaking version
+    (breaking_changes); a breaking version needs migration notes in CHANGELOG.md.
     A name map {old name: new token} marks names as renamed, not removed: each new token must
     exist, and the section Migration of the entry names each old name with its new token on one
     line."""
     names = names or {}
-    after, new = released_tokens(fresh)
+    now = released(fresh)
+    after, new = now["tokens"], now["version"]
     problems = [Finding(f"--since: {old}", f"is mapped to {token}, which this release does not "
                         "have", f"map {old} to a token of this release in the name map, or to null "
                         "if it has none any more")
@@ -1898,13 +2185,21 @@ def since_problems(previous, names, fresh, ds_dir):
     major = False
     if previous is not None:
         try:
-            before, old = released_tokens(previous)
+            differing = oc_release.verify(previous)
+            if differing:
+                raise ValueError(f"it differs from its manifest: {differing[0]}")
+            then = released(previous)
+            before, old = then["tokens"], then["version"]
             if not SEMVER.fullmatch(old):
                 raise ValueError(f"version {old!r} is not a semantic version")
         except (OSError, ValueError, KeyError, TypeError) as error:
-            raise Usage(f"--since {previous}: no design-system release with json/tokens.json "
+            raise Usage(f"--since {previous}: no unchanged design-system release with json/tokens.json "
                         f"({error})")
         major = breaking(old, new)
+        if not major:
+            problems += [Finding(where, f"{change} since {old} without a major version", f"keep {what}, or raise "
+                                 "the major version in VERSION")
+                         for where, change, what in breaking_changes(then, now)]
         for token_id in sorted(set(before) - set(after)):
             if token_id in names:
                 if not major:
@@ -1916,7 +2211,7 @@ def since_problems(previous, names, fresh, ds_dir):
                 problems.append(Finding(token_id, f"removed since {old} without a major version",
                                         f"keep {token_id} with $deprecated until the next major "
                                         "version, or raise the major version in VERSION"))
-            elif not before[token_id]:
+            elif not before[token_id]["deprecated"]:
                 problems.append(Finding(token_id, f"removed without a $deprecated in {old}", f"keep "
                                         f"{token_id} with $deprecated for at least one minor "
                                         "release before a major version removes it"))
@@ -1998,6 +2293,17 @@ def build_dist(ds_dir, dist, workdir):
     oc_release.write_sha256sums(dist)
 
 
+def added_files(out):
+    """The files of an earlier release's folder that its manifest does not list: somebody put them
+    there, and a build would delete them. Files that a file manager writes do not count."""
+    if not (out / oc_release.MANIFEST).is_file():
+        return []
+    listed = {*read_json(out / oc_release.MANIFEST).get("files", {}), oc_release.MANIFEST, oc_release.SUMS}
+    return sorted(rel for path in out.rglob("*") if path.is_symlink() or not path.is_dir()
+                  if (rel := path.relative_to(out).as_posix()) not in listed
+                  and path.name not in (".DS_Store", "Thumbs.db"))
+
+
 def out_problem(ds_dir, config, out):
     """Why build may not write to out: a foreign folder (oc_release.replace_problem), or a folder
     that is, contains or lies inside the design system's sources, the brand release or the base."""
@@ -2006,7 +2312,7 @@ def out_problem(ds_dir, config, out):
         return Finding(out, problem, "pass --out to a missing or empty folder, or to an earlier "
                        "release of this design system")
     elsewhere = "pass --out to a folder outside the sources, the brand release and the base"
-    resolver = (ds_dir / config["resolver"]).resolve()
+    resolver = resolver_path(ds_dir, config)
     files = [ds_dir / CONFIG, ds_dir / "VERSION", ds_dir / EXTENSIONS, resolver]
     if "licence" in config:
         files.append(licence_text(ds_dir, config))
@@ -2024,6 +2330,10 @@ def out_problem(ds_dir, config, out):
         if out == folder or folder.is_relative_to(out) or out.is_relative_to(folder):
             return Finding(out, f"is, contains or lies inside {shown(folder)}; refusing to build there",
                            elsewhere)
+    added = added_files(out)
+    if added:
+        return Finding(out, f"holds files that are no part of the release and would be lost: {', '.join(added[:5])}"
+                       + (", …" if len(added) > 5 else ""), "move these files out of the folder, or delete them")
     return None
 
 
@@ -2031,7 +2341,8 @@ def differences(expected, actual):
     missing, stray, differing = oc_tools.compare_trees(expected, actual)
     again = f"run `ds.py build` again and commit {actual.name}/"
     problems = [Finding(f"{actual}/{f}", "missing", again) for f in missing]
-    problems += [Finding(f"{actual}/{f}", "not produced by the build", again) for f in stray]
+    problems += [Finding(f"{actual}/{f}", "not produced by the build", f"{again}; move a file that somebody put "
+                         "there out first") for f in stray]
     problems += [Finding(f"{actual}/{f}", "differs from a fresh build", again) for f in differing]
     return problems
 
@@ -2293,10 +2604,16 @@ def init_agents(repository, design, name):
         f"- `{tool} build {target}` – builds the release into "
         + ("`dist/design-system/`." if design else "`dist/`."),
         f"- `{tool} build {target} --check` – checks that the built release is up to date.",
+        f"- `{tool} build {target} --since <previous dist>` – before a release: names what breaks products",
+        "  without a major version, compared with the `dist/` of the last release.",
         *([] if design else ["- `scripts/release` – makes the release of the version in `VERSION`; "
                              "`--dry-run` tries it, and", "  only `--publish` pushes and publishes."]),
     ]) + "\n"
     agents = repository / "AGENTS.md"
+    if agents.is_symlink():
+        notify(Finding(agents, "is a symbolic link and was left as it is", f"add `{tool} check {target}` and `{tool} "
+                       f"build {target}` to the file it names", level="note"))
+        return False
     if not agents.is_file():
         write(agents, f"# AGENTS.md – {repository.name}\n\n{name}: semantic tokens on the brand "
               "release, built with design-system-base.\n\n" + section)
@@ -2410,7 +2727,7 @@ def init(ds_dir, embedded=False, release=None, name=None, brand=None, licence=No
     known = [BASE / "LICENSES" / f"{licence}.txt", root / "LICENSES" / f"{licence}.txt"]
     source = next((k for k in known if k.is_file()), None)
     files[text] = source.read_text(encoding="utf-8") if source else licence_placeholder(licence)
-    if not source and not text.exists():
+    if not source and not os.path.lexists(text):
         notify(Finding(posix_relpath(text, ds_dir), "is a placeholder", "replace it with the "
                        f"text of {licence}" + ("" if licence.startswith("LicenseRef-") else
                                                f" (`reuse download {licence}`)"), level="note"))
@@ -2427,18 +2744,25 @@ def init(ds_dir, embedded=False, release=None, name=None, brand=None, licence=No
         [oc_tools.reuse_annotation(paths, licence, copyright, precedence="closest", ascii=True)],
         "Licences of the design system (REUSE 3.3). Vendored releases and dist/ carry their own\n"
         "REUSE.toml, which lies closer to their files and wins.")
+    # A link in the repository would lead what init writes to a place outside: a linked file counts as
+    # present, a linked folder stops init before it writes anything.
+    ignore = ds_dir / ".gitignore"
+    links = {link for path in [*files, ignore] if (link := oc_tools.link_below(repository, path)) not in (None, path)}
+    if links:
+        raise Failure([Finding(link, "is a symbolic link; init writes nothing through it",
+                               "replace the link with a folder, and run init again") for link in sorted(links)])
     written, kept = [], []
     for path, content in files.items():
-        if path.exists():
+        try:
+            oc_tools.write_new(repository, path, content, executable=path == script)
+            written.append(path)
+        except FileExistsError:
             kept.append(path)
-            continue
-        write(path, content)
-        if path == script:
-            path.chmod(0o755)
-        written.append(path)
-    ignore = ds_dir / ".gitignore"
     lines = ignore.read_text(encoding="utf-8").splitlines() if ignore.is_file() else None
-    if lines is None:
+    if ignore.is_symlink():
+        notify(Finding(ignore, "is a symbolic link and was left as it is", f"make sure that Git ignores {DS_TOOLS}/",
+                       level="warning"))
+    elif lines is None:
         write(ignore, f"# The Terrazzo installation of `ds.py install`.\n{DS_TOOLS}/\n")
         written.append(ignore)
     elif not {f"{DS_TOOLS}/", DS_TOOLS, f"/{DS_TOOLS}/", f"/{DS_TOOLS}"} & set(lines):
@@ -2510,8 +2834,9 @@ def parser_for():
                        "dist/design-system/ of the product of an embedded one")
     build.add_argument("--check", action="store_true", help="compare a fresh build with --out")
     build.add_argument("--since", type=Path, action="append", metavar="PREVIOUS", help="a "
-                       "previous release of the design system: report tokens it has that this "
-                       "build removes without a major version or an earlier $deprecated; or a "
+                       "previous release of the design system: report what this build changes "
+                       "that breaks products without a major version, and tokens it removes "
+                       "without an earlier $deprecated; or a "
                        "name map (a .json file {old name: new token}) for a first migration, "
                        "whose names count as renamed and must be named in the section Migration "
                        "of CHANGELOG.md; may be given twice, once for each")
@@ -2520,6 +2845,9 @@ def parser_for():
 
 def run_command(args, ds_dir):
     """Runs one command; returns its text output, raises Failure or Usage."""
+    if args.ds_dir.name == EMBEDDED_DIR and args.ds_dir.is_symlink():  # in a prepared product it leads out
+        raise Failure([Finding(str(args.ds_dir), f"is a symbolic link to {ds_dir}", "pass the folder of the design "
+                               "system itself")])
     if args.command == "init":
         written, kept = init(ds_dir, args.embedded, args.release, args.name, args.brand,
                              args.licence, args.copyright, args.force, args.dark)
@@ -2542,7 +2870,7 @@ def run_command(args, ds_dir):
                     f"{len(contrasts['pairs'])} contrast pair(s): ok")
         config = load_config(ds_dir)
         # --out is relative to the caller's folder; ds.py never changes it.
-        out = args.out.resolve() if args.out else default_out(ds_dir, config)
+        out = out_folder(ds_dir, config, args.out)
         if not args.check:
             problem = out_problem(ds_dir, config, out)
             if problem:
@@ -2560,9 +2888,7 @@ def run_command(args, ds_dir):
                 raise Failure(problems + [Finding(out, "run the build again", level="note")])
             return f"build --check: {out}: up to date"
         try:
-            if out.exists():
-                shutil.rmtree(out)  # out_problem allowed only an empty folder or a release
-            shutil.copytree(fresh, out)
+            oc_tools.replace_folder(fresh, out)  # out_problem allowed only an empty folder or a release
         except OSError as error:
             raise Failure([Finding(out, f"cannot replace it: {error}", f"check the permissions "
                                    f"of {out}, or pass --out to another folder")])

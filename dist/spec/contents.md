@@ -28,10 +28,10 @@ ring and its page from these variables would lose them silently (WCAG 2.2, 2.4.7
 | Mode context | at least one modifier in the resolver |
 | Descriptions | a `$description` on every semantic token |
 
-Contrast rules are the configured contrast pairs, and the `on-` roles are checked for their fill
-and pair ([checks](checks.md)). Which roles a product uses as fills, the rule for reduced motion,
-versioning and the accessibility guidance are documentation that no token shows; the check does
-not verify them.
+Contrast rules are the configured contrast pairs; which pairs a design system needs, and which the
+check only advises, is in [checks](checks.md). Which roles a product uses as fills, the rule for
+reduced motion, versioning and the accessibility guidance are documentation that no token shows;
+the check does not verify them.
 
 ## Interaction contracts instead of UI components
 

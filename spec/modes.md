@@ -166,4 +166,5 @@ The contexts hold their tokens inline here to be short; files work the same way.
 A product MAY change the accent per tenant or instance. It MUST override only `action.default`,
 `action.hover`, `action.subtle`, `action.text`, `content.on-action` and `border.focus`, and each
 override MUST pass the contrast rules, either checked at build time for a curated set or at
-runtime with the contrast function the design system ships.
+runtime with the contrast ratio of
+[WCAG 2.2](https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio), which the product computes itself.

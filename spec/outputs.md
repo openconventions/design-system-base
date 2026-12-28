@@ -17,7 +17,7 @@ live in `dist/<platform>/` and are listed in the manifest.
 | `css/fonts.css` | MUST if the brand ships web fonts | One `@font-face` rule per font of `json/fonts.json`, with its `unicode-range` if it has one, its `src` relative to the file, so web products link it next to `css/tokens.css` instead of falling back silently. |
 | `brand/RIGHTS.md` | MUST if the brand ships web fonts | The brand release's `RIGHTS.md`, so the terms of redistribution travel with the copied files. |
 | `LICENSES/`, `REUSE.toml` | MUST | The text of the design system's licence, of the brand's licence (if `brand/RIGHTS.md` is copied) and of every copied font's licence in `LICENSES/<licence>.txt`, and a [REUSE 3.3][reuse] `REUSE.toml` that gives the release's own files the design system's licence and copyright, each copied font file and its licence text the font's own copyright and licence, and `brand/RIGHTS.md` the brand's, all read from the brand release's manifest, so a vendored release is REUSE-compliant on its own. |
-| `catalog/index.html` | SHOULD | Every role in every mode, the contrast matrix, a type specimen, the interaction contracts. |
+| `catalog/index.html` | SHOULD | Every colour role in every mode, the contrast matrix and a type specimen. |
 
 These are the outputs of this version, each built by the reference tool; how a further one, such
 as a React wrapper or a native platform, would be added is said under
@@ -60,7 +60,8 @@ read variables. Platform differences go through the `platform` modifier, not thr
   `SPDX-FileCopyrightText`, one non-blank line such as `2026 Example Co` or a list of such lines
   for several holders; the copyrights of the brand and of its fonts take the same form, and
   `REUSE.toml` names every holder. Fonts keep the licence the brand gives them.
-- Paths (`brand`, `resolver`, `out`) are relative to `design-system.json`; the release version is
+- Paths (`brand`, `resolver`, `out`) are relative to `design-system.json`, and `resolver` and `out`
+  stay in the repository; the release version is
   the semantic version in the `VERSION` file next to it, the only version source of the release.
 - `out` is the folder the release is built into, by default `dist/` (separate) or the product's
   `dist/design-system/` (embedded). A product whose `dist/` is ignored build output, as in many

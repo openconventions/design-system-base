@@ -24,10 +24,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import ds  # noqa: E402
 import oc_release  # noqa: E402
+import oc_tools  # noqa: E402
 
 NAME = "openconventions/design-system-base"
 FILES = {
     "tools/ds.py": "tools/ds.py",
+    "tools/ds_colour.py": "tools/ds_colour.py",
     "tools/terrazzo.mjs": "tools/terrazzo.mjs",
     "tools/oc_publish.py": "external/common/tools/oc_publish.py",
     "tools/oc_release.py": "external/common/tools/oc_release.py",
@@ -130,9 +132,7 @@ def main(argv):
         if problem:
             print(problem, file=sys.stderr)
             return 1
-        if dist.exists():
-            shutil.rmtree(dist)
-        shutil.copytree(fresh, dist)
+        oc_tools.replace_folder(fresh, dist)
     print(f"dist: {len(FILES)} file(s), REUSE.toml, manifest.json, SHA256SUMS")
     return 0
 
