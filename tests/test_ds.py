@@ -617,9 +617,9 @@ class Pipeline(unittest.TestCase):
         ])
 
     def test_a_web_design_system_checks_its_text_and_its_focus_ring(self):
-        def findings(*pairs, outputs=("json", "contrast", "css"), more=()):
+        def findings(*pairs, outputs=("json", "contrast", "css"), more=(), types=()):
             ids = ["surface.default", "content.default", "border.focus", *more]
-            tokens = dict.fromkeys(ids, {"$type": "color", "$value": srgb("#ffffff")})
+            tokens = {i: {"$type": dict(types).get(i, "color"), "$value": srgb("#ffffff")} for i in ids}
             pairs = [dict(zip(("foreground", "background", "kind"), p)) for p in pairs]
             found = ds.pair_problems({"permutations": [{"input": {}, "tokens": tokens}]},
                                      {"contrast": {"pairs": pairs}, "outputs": list(outputs)})
@@ -646,6 +646,36 @@ class Pipeline(unittest.TestCase):
                                              "unreadable"),
             ("warning", "content.on-action", "no contrast pair with action.hover"),
             ("warning", "danger.text", alone)])
+        # A pair takes only colours: what is none gives a warning instead of advice nobody can follow.
+        unchecked = lambda token, pair: ("warning", pair[0], f"{token} is no token of the $type color, so nothing "
+                                         f"checks the contrast of {pair[0]} on {pair[1]}")
+        self.assertEqual(findings(text, types={"border.focus": "border"}), [unchecked("border.focus", focus)])
+        self.assertEqual(findings(types={"surface.default": "gradient"}),
+                         [unchecked("surface.default", text), unchecked("surface.default", focus)])
+        self.assertEqual(findings(text, focus, ("content.on-action", "action.default"), types={"action.hover": "gradient"},
+                                  more=["content.on-action", "action.default", "action.hover"]),
+                         [unchecked("action.hover", ("content.on-action", "action.hover"))])
+        # The hint names only a background that exists.
+        hints = [f.hint for f in ds.pair_problems({"permutations": [{"input": {}, "tokens": {
+            i: {"$type": "color"} for i in ("content.inverse", "content.muted", "surface.default")}}]},
+            {"contrast": {"pairs": []}})]
+        self.assertEqual(hints, [
+            "add a pair of content.inverse and the background it stands on to contrast.pairs in design-system.json",
+            'add {"foreground": "content.muted", "background": "surface.default"} to contrast.pairs in '
+            "design-system.json"])
+        ds_dir = self.copy()
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["border"].pop("focus", None))
+        for mode in (ds_dir / "src" / "modes").glob("*.json"):
+            edit(mode, lambda d: d.get("border", {}).pop("focus", None))
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["border"].update(focus={
+            "$type": "border", "$description": "Focus ring", "$value": {
+                "color": srgb("#1a1a1a"), "width": {"value": 2, "unit": "px"}, "style": "solid"}}))
+        edit(ds_dir / ds.CONFIG, lambda c: c["contrast"].update(pairs=[
+            p for p in c["contrast"]["pairs"] if p["foreground"] != "border.focus"]))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("warning: border.focus: border.focus is no token of the $type color", err)
+        shutil.rmtree(ds_dir)
         ds_dir = self.copy()
         edit(ds_dir / ds.CONFIG, lambda c: c["contrast"].update(pairs=[
             p for p in c["contrast"]["pairs"] if (p["foreground"], p["background"]) != text]))
@@ -807,10 +837,34 @@ class Pipeline(unittest.TestCase):
 
     def test_a_value_that_breaks_the_css_stops_the_build(self):
         ds_dir = self.copy()
-        edit(ds_dir / "src" / "semantic.json", lambda d: d["font"]["body"].update({"$value": ['Example"; x', "serif"]}))
+        text = lambda value: lambda d: d.update({"x-note": {"text": {"$type": "string", "$value": value}}})
+        edit(ds_dir / "src" / "semantic.json", text("a; --ds-space-1: 99px"))
         code, _, err = run("build", ds_dir)
         self.assertEqual(code, 1, err)
-        self.assertIn('CSS cannot hold this value of a token: --ds-font-body: "Example"; x", serif;', err)
+        self.assertIn("CSS cannot hold this value of a token: --ds-x-note-text: a; --ds-space-1: 99px;", err)
+        # A value that Terrazzo leaves out would be a variable that products miss.
+        edit(ds_dir / "src" / "semantic.json", text(""))
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 1, err)
+        self.assertIn("error: x-note.text: has no variable in css/tokens.css\n", err)
+        self.assertFalse((ds_dir / "dist").exists())
+
+    def test_a_font_name_that_css_cannot_hold_is_refused(self):
+        ds_dir = self.copy()
+        names = lambda *value: lambda d: d["font"]["body"].update({"$value": [*value, "serif"]})
+        for name in ('"Example Sans"', '"Example" "Sans"', "Example\\", "Example\nSans"):
+            edit(ds_dir / "src" / "semantic.json", names(name))
+            code, _, err = run("check", ds_dir)
+            self.assertEqual(code, 1, name)
+            self.assertIn(f"error: font.body: the font name {name!r} holds a double quote, a backslash or", err)
+        edit(ds_dir / "src" / "semantic.json", names("Example's Sans"))
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("--ds-font-body: \"Example's Sans\", serif;", (ds_dir / "dist/css/tokens.css").read_text())
+        # Without the css output, any name is fine.
+        edit(ds_dir / "src" / "semantic.json", names('Example "Sans"'))
+        edit(ds_dir / ds.CONFIG, lambda c: c.update(outputs=["json", "contrast", "ts"]))
+        self.assertEqual(run("check", ds_dir)[0], 0)
 
     def test_nested_elements_get_the_values_of_their_nearest_contexts(self):
         """Evaluates the selectors as a browser does, for random nested elements within the documented

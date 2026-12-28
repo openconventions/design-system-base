@@ -86,10 +86,16 @@ class Colour(unittest.TestCase):
         near = {"colorSpace": "oklch", "components": [0.575, 0, 0], "hex": "#767676"}
         self.assertEqual(ds.colour_problems({"permutations": [colours(fg=near)]}), [])
         resolved = {"permutations": [colours(fg=near, surface__default=srgb("#ffffff"))]}
-        report, problems = ds.contrast(resolved, {"contrast": {"pairs": [
-            {"foreground": "fg", "background": "surface.default"}]}})
-        self.assertLess(report["pairs"][0]["permutations"][0]["ratio"], 4.5)
-        self.assertEqual(len(problems), 1, problems)
+        config = {"contrast": {"pairs": [{"foreground": "fg", "background": "surface.default"}]}}
+        report, problems = ds.contrast(resolved, {**config, "outputs": ["json", "contrast", "css"]})
+        ratio = report["pairs"][0]["permutations"][0]["ratio"]
+        self.assertLess(ratio, 4.5)
+        self.assertEqual(problems, [
+            f"fg on surface.default [default]: {ratio} : 1 is below 4.5 : 1 (text); measured from the components, "
+            "which css/tokens.css ships, the hex values reach 4.54 : 1"])
+        # Without the css output, products only get the hex.
+        report, problems = ds.contrast(resolved, {**config, "outputs": ["json", "contrast", "ts"]})
+        self.assertEqual((problems, report["pairs"][0]["permutations"][0]["ratio"]), ([], 4.54))
 
 
 if __name__ == "__main__":

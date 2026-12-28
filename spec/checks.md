@@ -19,7 +19,9 @@ A design system's check gate MUST verify:
   `rem`, the units of DTCG, since `em` has no value outside CSS;
 - that the design system stands on its own files: the configuration, `VERSION`, the resolver, its
   sources and the licence text are files of the repository, not links or paths out of it, and a
-  `$ref` in a token file stays in that file;
+  `$ref` in a token file stays in that file. The repository is the version-controlled working tree,
+  which may hold several projects, else the folder of `design-system.json`, or the product of an
+  embedded design system;
 - that every semantic token name belongs to the [vocabulary](vocabulary.md) or starts with `x-`
   (a category, or a role inside a known category), and that no excluded name (`accent`, `primary`,
   `secondary`, `error`, `critical`, also as `on-<name>`) is used;
@@ -36,7 +38,9 @@ A design system's check gate MUST verify:
   web output they are warnings, and so are, always, the other colours that are read or seen but
   checked nowhere: `content.muted`, `content.subtle`, `content.inverse`, `border.input` and
   `<intent>.text` in no pair, `content.on-<x>` without a pair on `<x>.hover` or `<x>.pressed` where
-  these exist, and `content.on-<x>` whose only pair on its fill is `non-text`;
+  these exist, and `content.on-<x>` whose only pair on its fill is `non-text`. Where one of the two
+  is not a colour in every permutation, such as a `border.focus` of the `$type` `border` or a
+  gradient, no pair can be declared, and the warning says that nothing checks this contrast;
 - that the `$type` of a token fits its name, such as a dimension for `radius.control`, as a warning;
   own names are free;
 - that the [core contents](contents.md#what-the-check-verifies) exist: each missing core token or
@@ -49,8 +53,8 @@ A design system's check gate MUST verify:
   composited over the background, a translucent background first over the pair's `over` token
   (default `surface.default`), which must be opaque. Ratios are computed in sRGB from the value
   the release ships, as in brand-base: the `hex` if given, else the sRGB components. For a colour in
-  another space the release ships two values, the components in the CSS and the `hex` in the flat
-  values, and the lower ratio of the two counts. A ratio is never rounded up;
+  another space a release with `css/tokens.css` ships two values, the components in the CSS and the
+  `hex` in the flat values, and the lower ratio of the two counts. A ratio is never rounded up;
 - that scales are consistent, as warnings: `space.<n>` strictly ascending with `n`; durations
   `instant`, `fast`, `base`, `slow` and sizes `control-small` … `control-large`, `icon-small` …
   `icon-large` not decreasing; the type ladder `display`, `title-1` … `title-3`, `body`,

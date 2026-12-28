@@ -6,8 +6,8 @@
   ],
   "files": {
     "CHANGELOG.md": {
-      "sha256": "c892240b08e1689e2d7d44d86e9fa08b58ee5c119185ed833ee40807d80d1faa",
-      "bytes": 14331
+      "sha256": "6d9fe6695ebb93dee52d585659d9a6156d11399df0ebce311c86136d1b22b471",
+      "bytes": 14873
     },
     "LICENSES/Apache-2.0.txt": {
       "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
@@ -30,8 +30,8 @@
       "bytes": 4049
     },
     "docs/reference-tool.md": {
-      "sha256": "200fb2398640d18bcb78ca3159fb1f0633e2d6e0dbd52920652b857ce98047d2",
-      "bytes": 10283
+      "sha256": "062f36db471ec83eb16134b34f3fd5e2b2d6e792516385c0103e676750808ebf",
+      "bytes": 10395
     },
     "docs/translation.md": {
       "sha256": "c24f8e8824219af395badb23d6a43e5bf0a6201f889c7d8722e5158a4cd1e689",
@@ -70,8 +70,8 @@
       "bytes": 4993
     },
     "spec/checks.md": {
-      "sha256": "f4f57210dc60986d1de82f604eeb51b4c592fa179854a11a910b0fc37b8191d7",
-      "bytes": 8991
+      "sha256": "f08b0a2f2c764174af595c05c7368c21a7ab04358c68e19746e4b7e8e8ff2ec1",
+      "bytes": 9397
     },
     "spec/common/README.md": {
       "sha256": "e68dbc6c8bab9437baeee18fc78d036c6de856e43e21467ee5e57674d1d661c7",
@@ -114,24 +114,24 @@
       "bytes": 6444
     },
     "tools/ds.py": {
-      "sha256": "be6e6a6a2486e0518f1a77025c6792b3b2dbaed67ef147b5261d81cd527c187d",
-      "bytes": 161778
+      "sha256": "52399a66898797b8370b2108b2334c05f7f69037a5952eb7dfae41df5e216ebe",
+      "bytes": 164935
     },
     "tools/ds_colour.py": {
       "sha256": "62ef921263a2abecc070fd77e51d5fcebfb11b037f4b80dbdfc9b94f65deaaa2",
       "bytes": 7184
     },
     "tools/oc_publish.py": {
-      "sha256": "4fd905dfe83d3947b81f1b6119cf89488858e35d8b7ad919008e36be30556428",
-      "bytes": 17827
+      "sha256": "9ccaf40d050bf8f831ba51fdf93a989e94afb859a0c8a70b560f94f40b8c135c",
+      "bytes": 18687
     },
     "tools/oc_release.py": {
-      "sha256": "51ec6792a98bdbd1281d51c70ae9172e4d2af596d8fbbc9fa4c8137c2adf2ba4",
-      "bytes": 28339
+      "sha256": "1bb59666608e3b961e0d7cc968abcf87a99d9054f49321d439d19ad3c7779092",
+      "bytes": 29646
     },
     "tools/oc_tools.py": {
-      "sha256": "0bb7a83415f3a99c5ae1f264ac96900cc9c176bc3b3d2b4aca6eaec9772a39f6",
-      "bytes": 17137
+      "sha256": "31850073f2d8f81772c6076a874b0a2e21c5b707d9cd71ea2adf3d22572af903",
+      "bytes": 17455
     },
     "tools/terrazzo.mjs": {
       "sha256": "8f15d77419ba95fdf00538900ec8e97430f3360475e3a52f1b235fbc683ab57a",

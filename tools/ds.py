@@ -367,20 +367,29 @@ def check_modules(modules):
     return problems
 
 
+def work_tree(folder):
+    """The root of the Git working tree a folder lies in, or None. It has a .git with a HEAD, or a .git
+    file that names it, as in a linked working tree or a submodule."""
+    return next((parent for parent in (folder, *folder.parents)
+                 if (parent / ".git").is_file() or (parent / ".git" / "HEAD").is_file()), None)
+
+
+# Variables that make Git look elsewhere, read a pathspec in another way or write its answer to a file; a
+# Git hook sets some of them.
+GIT_ELSEWHERE = re.compile(r"GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|PREFIX|\w+_PATHSPECS|REDIRECT_\w+)")
+
+
 def tracked(folder, name):
     """Whether Git tracks a file below name in folder, in any case of its letters; False outside a
     repository. When Git cannot say so inside one, the tool stops instead of trusting the folder."""
-    # A repository has a HEAD in .git, or .git is a file that names it, as in a worktree or submodule.
-    if not folder.is_dir() or not any((parent / ".git").is_file() or (parent / ".git" / "HEAD").is_file()
-                                      for parent in (folder, *folder.parents)):
+    if not folder.is_dir() or work_tree(folder) is None:
         return False
     git = program("git")
     if git is None:
         raise Failure([Finding("git", f"not found; it must say whether {name} came with a commit",
                                "install Git, or set DS_NODE_MODULES to a node_modules with the pinned "
                                "Terrazzo")], code=2)
-    # Inside a Git hook these variables name another repository or index than the one of the folder.
-    environment = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    environment = {k: v for k, v in os.environ.items() if not GIT_ELSEWHERE.fullmatch(k)}
     done = subprocess.run([git, "-c", "core.fsmonitor=false", "-C", str(folder), "ls-files", "--", f":(icase){name}"],
                           capture_output=True, stdin=subprocess.DEVNULL, env=environment)
     if done.returncode:
@@ -533,7 +542,7 @@ def terrazzo(modules, workdir, resolver, imports, plugins):
 def resolver_path(ds_dir, config):
     """The resolver file of the configuration, which must be a file of the repository."""
     path = ds_dir / config["resolver"]
-    problem = foreign_file(repository_root(ds_dir, config), path)
+    problem = foreign_file(boundary(ds_dir, config), path)
     if problem:
         raise Failure([Finding(CONFIG, f"resolver {config['resolver']} {problem}", OWN_FILE)])
     return path.resolve()
@@ -809,6 +818,26 @@ def repository_root(ds_dir, config):
     return ds_dir.parent if placement(config) == "embedded" else ds_dir
 
 
+def boundary(ds_dir, config):
+    """The folder whose files the pipeline may read and write: the Git working tree, so that a design
+    system in a repository of several projects may share files with them, else repository_root."""
+    root = repository_root(ds_dir, config)
+    return work_tree(root) or root
+
+
+def link_within(root, path):
+    """The first symbolic link below the folder root on the way to an absolute path, or None, also
+    when the path enters root through a link from outside."""
+    current = Path(path.anchor)
+    for step in path.parts[1:]:
+        current = current / step
+        if current.is_symlink():
+            if current.is_relative_to(root):
+                return current
+            current = current.resolve()
+    return None
+
+
 def default_out(ds_dir, config):
     """Where `build` writes without --out: `out` of the configuration, relative to it, else dist/
     of a separate design system and dist/design-system/ of the product of an embedded one
@@ -823,11 +852,11 @@ def default_out(ds_dir, config):
 def out_folder(ds_dir, config, given=None):
     """The folder of the release: `given` with --out, relative to the caller's folder, else the
     default, which lies in the repository. A symbolic link in the repository is never followed there."""
-    out, root = Path(os.path.abspath(given)) if given else default_out(ds_dir, config), repository_root(ds_dir, config)
+    out, root = Path(os.path.abspath(given)) if given else default_out(ds_dir, config), boundary(ds_dir, config)
     if not given and not out.is_relative_to(root):
         raise Failure([Finding(CONFIG, f"out {config['out']} lies outside the repository", "name a folder of the "
                                "repository in out, or pass --out for one elsewhere")])
-    link = out if out.is_symlink() else oc_tools.link_below(root, out) if out.is_relative_to(root) else None
+    link = out if out.is_symlink() else link_within(root, out)
     if link:
         raise Failure([Finding(link, "is a symbolic link; a release is written and compared only in a folder "
                                "itself", "delete the link and run the build again, or pass --out")])
@@ -849,7 +878,7 @@ def licence_text(ds_dir, config):
 
 def licence_problems(ds_dir, config):
     text, licence = licence_text(ds_dir, config), config["licence"]
-    problem = foreign_file(repository_root(ds_dir, config), text)
+    problem = foreign_file(boundary(ds_dir, config), text)
     if problem:  # the release would hold what the link points to
         return [Finding(CONFIG, f"licence {licence}: {shown(text)} {problem}",
                         f"put the text itself into LICENSES/{licence}.txt, and LICENSES/ itself into the repository")]
@@ -982,7 +1011,7 @@ def pair_colours(tokens, pair, css=False):
 
 def contrast(resolved, config):
     """The contrast report (json/contrast.json) and its misses, for every pair and permutation."""
-    level = config["contrast"].get("level", "AA")
+    level, web = config["contrast"].get("level", "AA"), "css" in config.get("outputs", [])
     report, problems = {"level": level, "pairs": []}, []
     for pair in config["contrast"]["pairs"]:
         kind = pair.get("kind", "text")
@@ -995,7 +1024,7 @@ def contrast(resolved, config):
             tokens, where = permutation["tokens"], label(permutation["input"])
             name = f"{pair['foreground']} on {pair['background']} [{where}]"
             try:  # the flat values ship the hex, the CSS the components: the lower ratio counts
-                shipped = [pair_colours(tokens, pair, css) for css in (False, True)]
+                shipped = [pair_colours(tokens, pair, css) for css in ((False, True) if web else (False,))]
             except (ValueError, KeyError) as error:
                 if "must be opaque" in str(error):
                     hint = f"make {under} opaque, or set the pair's over in {CONFIG} to an opaque token"
@@ -1006,7 +1035,10 @@ def contrast(resolved, config):
                     hint = "give both colours an sRGB value, with a hex that matches its components"
                 problems.append(Finding(name, str(error), hint))
                 continue
-            value = min(ratio(over(fg, bg)[0], bg[0]) for fg, bg in shipped)
+            ratios = [ratio(over(fg, bg)[0], bg[0]) for fg, bg in shipped]
+            value = min(ratios)
+            measured = (f"; measured from the components, which {OUTPUTS['css']} ships, the hex values reach "
+                        f"{math.floor(ratios[0] * 100) / 100} : 1") if value < ratios[0] else ""
             shown = math.floor(value * 100) / 100
             entry["permutations"].append(
                 {"input": permutation["input"], "ratio": shown, "pass": value >= minimum}
@@ -1014,7 +1046,7 @@ def contrast(resolved, config):
             if value < minimum:
                 problems.append(Finding(
                     name, f"{shown} : 1 is below {minimum} : 1 ({kind}"
-                    + (", own minimum)" if own else ")"),
+                    + (", own minimum)" if own else ")") + measured,
                     f"change {pair['foreground']} or {pair['background']} in [{where}] so the "
                     f"pair reaches {minimum} : 1 ({kind}, "
                     + (f"the pair's own minimum in {CONFIG}" if own else f"level {level}")
@@ -1058,6 +1090,23 @@ def unit_problems(resolved):
                 found.setdefault((token_id, name), Finding(
                     token_id, f"{name + ': ' if name else ''}{value['value']}em is no dimension of DTCG "
                     "2025.10, which has px and rem", hint))
+    return list(found.values())
+
+
+def font_name_problems(resolved):
+    """Font names that css/tokens.css cannot hold: Terrazzo writes them in quotes, but as they are."""
+    found = {}
+    for permutation in resolved["permutations"]:
+        for token_id, token in permutation["tokens"].items():
+            if token["$type"] not in ("fontFamily", "typography"):
+                continue
+            value = token["$value"] if token["$type"] == "fontFamily" else token["$value"].get("fontFamily")
+            for name in value if isinstance(value, list) else [value]:
+                if isinstance(name, str) and re.search(r'["\\\x00-\x1f\x7f]', name):
+                    found.setdefault((token_id, name), Finding(
+                        token_id, f"the font name {name!r} holds a double quote, a backslash or a control "
+                        f"character, which {OUTPUTS['css']} cannot hold", "write one font name per entry of the "
+                        "list, without quotes around it"))
     return list(found.values())
 
 
@@ -1527,11 +1576,20 @@ def pair_problems(resolved, config):
     for pair in config["contrast"]["pairs"]:
         kinds.setdefault((pair["foreground"], pair["background"]), set()).add(pair.get("kind", "text"))
     paired, problems = {foreground for foreground, _ in kinds}, []
+    coloured = {i for i in ids if all(p["tokens"][i]["$type"] == "color" for p in resolved["permutations"]
+                                      if i in p["tokens"])}
 
     def missing(foreground, background, message, kind="text", level="warning"):
+        other = [i for i in (foreground, background) if i in ids and i not in coloured]
+        if other:  # a pair takes only colour tokens, so nobody could add this one
+            problems.append(Finding(foreground, f"{other[0]} is no token of the $type color, so nothing checks the "
+                                    f"contrast of {foreground} on {background}", f"give {other[0]} the $type color, "
+                                    "or check the contrast by hand", level="warning"))
+            return
         pair = {"foreground": foreground, "background": background, **({"kind": kind} if kind != "text" else {})}
-        problems.append(Finding(foreground, message, f"add {json.dumps(pair)} to contrast.pairs in {CONFIG}",
-                                level=level))
+        problems.append(Finding(foreground, message, (f"add {json.dumps(pair)}" if background in ids else
+                                f"add a pair of {foreground} and the background it stands on")
+                                + f" to contrast.pairs in {CONFIG}", level=level))
 
     for foreground, background, kind in WEB_PAIRS:
         found = kinds.get((foreground, background), set())
@@ -1665,7 +1723,7 @@ def analyse(ds_dir, workdir, release=False):
         raise Failure([Finding(CONFIG, f"resolver {config['resolver']} not found", "create the "
                                f"resolver file, or point resolver in {CONFIG} to it")])
     files = resolver_files(resolver)
-    repository = repository_root(ds_dir, config)
+    repository = boundary(ds_dir, config)
     problems = brand_set_problems(files, config, brand)
     problems += brand_modifier_problems(files, repository, brand)
     problems = problems or reference_problems(files, resolver, repository, brand)
@@ -1694,6 +1752,7 @@ def analyse(ds_dir, workdir, release=False):
                              f"rename one of {', '.join(same)}")
                      for name, same in seen.items() if len(same) > 1]
     problems += colour_problems(resolved) + unit_problems(resolved)
+    problems += font_name_problems(resolved) if "css" in config["outputs"] else []
     report, misses = contrast(resolved, config)
     problems += misses + fill_problems(resolved, config)
     for finding in (scale_problems(resolved) + required_problems(resolved, config) + pair_problems(resolved, config)

@@ -88,10 +88,10 @@ Git.
 
 `ds.py` uses the Terrazzo next to the base or in `.ds-tools/`, never one further up, and refuses a
 `.ds-tools/` whose package files differ from the base's, whose Terrazzo packages have other
-versions than the pinned ones, or that is in Git. Inside a repository it asks Git for that and
-stops with exit code 2 when Git is missing or cannot answer, for example because the folder belongs
-to another user. It cannot check the code itself: in a design system you got as a folder from
-someone else, delete `.ds-tools/` and run `install` before `check` or `build`.
+versions than the pinned ones, or that is in Git. Inside a repository `install`, `check` and `build`
+ask Git for that and stop with exit code 2 when Git is missing or cannot answer, for example because
+the folder belongs to another user. `ds.py` cannot check the code itself: in a design system you got
+as a folder from someone else, delete `.ds-tools/` and run `install` before `check` or `build`.
 
 ## 🚀 init
 
@@ -129,7 +129,8 @@ linked folder on the way stops it before it writes anything.
   name. A name mapped to `null` has no token any more; a missing line in the section Migration is a
   warning.
 - `out` in `design-system.json` sets the folder that `build` writes to without `--out`, relative to
-  `design-system.json` and inside the repository; `--out` may name any folder. A product that
+  `design-system.json` and inside the repository (the Git working tree, else the folder of
+  `design-system.json` or the product); `--out` may name any folder. A product that
   ignores `dist/` in Git, as many JavaScript repositories do, either sets `out` (for example
   `"out": "dist/"`, giving `design/dist/`) or excludes the release from the rule (`!/dist/`,
   `!/dist/design-system/`).

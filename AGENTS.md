@@ -28,6 +28,8 @@ Tools come from the Nix dev shell (`nix develop` or direnv).
   them. To try an unreleased change of common, point `vendir.yml` at `../common/dist` (or
   `../brand-base/dist`) for the time of the work: `scripts/check` then also compares the vendored
   copy with that folder; release it and pin the new tag before committing.
+- `scripts/release` – makes the release of the version in `VERSION` after the gate; `--dry-run`
+  tries it, and only `--publish` pushes the tag and publishes.
 
 ## Shared parts
 

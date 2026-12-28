@@ -22,16 +22,22 @@ Run `check` with this release; each error names the line to write. Then build ag
   refused.
 - The unit `em` is refused, as DTCG 2025.10 has only `px` and `rem`: write a letter spacing of
   `0.02em` at 40 px as `0.8px`.
+- For such a colour, a design system with the css output reports the lower contrast ratio of the
+  `hex` and the components, so a pair may now miss its minimum; the message says which one counted.
 - `$ref` in a token file must start with `#`; name other files as sources of the resolver. The
-  sources, the resolver and `out` lie in the repository; `--out` may still name any folder.
+  sources, the resolver and `out` lie in the repository, which is the Git working tree, or without
+  Git the folder of `design-system.json` (of the product, for an embedded one). `--out` may still
+  name any folder.
+- A font name with a double quote or a backslash is refused with the css output: write each name as
+  one entry of the list, without quotes.
 - `design-system.json`, `VERSION`, the resolver, the licence text and the output folder are no
   symbolic links: put the file or folder itself there.
 - `build` stops when somebody added files to `dist/` that the release does not list: move them out.
 - `build --since` asks for a major version (before 1.0.0 a minor one) for more changes, see below,
   and takes only a previous release that matches its manifest.
-- With `.ds-tools/` in a Git repository, `check` and `build` need a working Git. In a container
-  where the folder belongs to another user, give it to the user who runs the tool, or set
-  `DS_NODE_MODULES`.
+- In a Git repository, `install`, and `check` and `build` with the Terrazzo of `.ds-tools/`, need a
+  working Git. In a container where the folder belongs to another user, give it to the user who runs
+  the tool, or set `DS_NODE_MODULES` and leave `install` out.
 
 ### Added
 
@@ -45,8 +51,8 @@ Run `check` with this release; each error names the line to write. Then build ag
 
 ### Changed
 
-- For a colour in another space, the contrast ratio is the lower one of the `hex` and the
-  components, because the flat values ship the one and the CSS the other.
+- For a colour in another space and with the css output, the contrast ratio is the lower one of the
+  `hex` and the components, because the flat values ship the one and the CSS the other.
 - `install` always starts with an empty `.ds-tools/`, and works with `NODE_ENV=production` and in a
   product whose npm workspaces name the folder.
 - `build` completes the new release before it replaces the old one, so an interruption leaves no

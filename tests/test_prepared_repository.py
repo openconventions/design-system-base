@@ -151,8 +151,13 @@ class PreparedRepository(unittest.TestCase):
         self.assertIn("git: not found", str(raised.exception))
         self.git(ds_dir, "add", "-f", ".DS-tools/cli.js")
         self.assertTrue(ds.tracked(ds_dir, ds.DS_TOOLS), "the same folder where letters have no case")
-        with mock.patch.dict(os.environ, GIT_INDEX_FILE="missing", GIT_DIR="missing"):
-            self.assertTrue(ds.tracked(ds_dir, ds.DS_TOOLS), "also inside a Git hook")
+        # Also inside a Git hook, which gets variables of the command that runs it.
+        for name, value in {"GIT_DIR": "missing", "GIT_WORK_TREE": "/", "GIT_COMMON_DIR": "missing",
+                            "GIT_INDEX_FILE": "missing", "GIT_OBJECT_DIRECTORY": "missing", "GIT_PREFIX": "src/",
+                            "GIT_LITERAL_PATHSPECS": "1", "GIT_GLOB_PATHSPECS": "1", "GIT_NOGLOB_PATHSPECS": "1",
+                            "GIT_ICASE_PATHSPECS": "1"}.items():
+            with self.subTest(name), mock.patch.dict(os.environ, {name: value}):
+                self.assertTrue(ds.tracked(ds_dir, ds.DS_TOOLS))
 
     def test_programs_come_only_from_absolute_folders_of_path(self):
         planted = self.root / "bin" / "node"
@@ -253,6 +258,64 @@ class PreparedRepository(unittest.TestCase):
         self.assertIn("error: design-system.json: out ../outside/new lies outside the repository", err)
         code, _, err = run("build", ds_dir, "--out", self.root / "chosen")
         self.assertEqual(code, 0, "the person who runs the build may choose any folder")
+
+    def test_a_linked_way_into_the_repository_does_not_hide_a_link_in_it(self):
+        ds_dir = self.fixture()
+        (self.root / "alias").symlink_to(ds_dir)
+        code, _, err = run("build", ds_dir, "--out", self.root / "alias" / "release")
+        self.assertEqual(code, 0, "the way to the repository may be a link")
+        self.assertTrue((ds_dir / "release" / "manifest.json").is_file())
+        (ds_dir / "away").symlink_to(self.outside)
+        code, _, err = run("build", ds_dir, "--out", self.root / "alias" / "away" / "release")
+        self.assertEqual(code, 1, err)
+        self.assertIn("error: away: is a symbolic link; a release is written", err)
+
+    def test_the_boundary_is_the_git_working_tree(self):
+        def project(repository):
+            """A design system in packages/ds/ that reads a file and writes a release elsewhere in the repository."""
+            shutil.copytree(FIXTURE, repository / "packages" / "ds")
+            ds_dir = repository / "packages" / "ds"
+            (repository / "tokens").mkdir()
+            shutil.move(ds_dir / "src" / "primitive.json", repository / "tokens" / "primitive.json")
+            edit(ds_dir / "src" / "example.resolver.json", lambda d: d["sets"].update(
+                primitive={"sources": [{"$ref": "../../../tokens/primitive.json"}]}))
+            edit(ds_dir / ds.CONFIG, lambda d: d.update(out="../../dist/ds"))
+            return ds_dir
+
+        # Without Git the design system is its own folder.
+        ds_dir = project(self.root / "plain")
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 1, err)
+        self.assertIn("out ../../dist/ds lies outside the repository", err)
+        self.assertIn("tokens/primitive.json lies outside the repository", run("check", ds_dir)[2])
+        # One repository with several projects.
+        mono = self.root / "mono"
+        ds_dir = project(mono)
+        self.git(mono, "init", "-q")
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(ds.oc_release.verify(mono / "dist" / "ds"), [])
+        self.assertEqual(run("build", ds_dir, "--check")[0], 0)
+        shutil.rmtree(mono / "dist")
+        (mono / "dist").symlink_to(self.outside)
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 1, err)
+        self.assertIn("dist: is a symbolic link; a release is written", err)
+        # A submodule and a linked working tree have a .git file; the repository around a submodule is
+        # another one.
+        shutil.rmtree(ds_dir)
+        module = mono / "module"
+        ds_dir = project(module)
+        (module / ".git").write_text("gitdir: ../.git/modules/module\n")
+        self.assertEqual(run("build", ds_dir)[0], 0)
+        self.assertTrue((module / "dist" / "ds" / "manifest.json").is_file())
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(out="../../../release"))
+        self.assertIn("lies outside the repository", run("build", ds_dir)[2])
+        # design/ of a product: a submodule there does not cut the design system off from its product.
+        design = self.root / "product" / "design"
+        design.mkdir(parents=True)
+        (design / ".git").write_text("gitdir: ../.git/modules/design\n")
+        self.assertEqual(ds.boundary(design, {"placement": "embedded"}), design.parent)
 
     def test_build_check_follows_no_link_in_the_release(self):
         ds_dir = self.fixture()
