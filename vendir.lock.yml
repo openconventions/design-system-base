@@ -2,16 +2,18 @@ apiVersion: vendir.k14s.io/v1alpha1
 directories:
 - contents:
   - git:
-      commitTitle: 'fix: refuse a release that is not completely in Git (#6)...'
-      sha: a140faf4271dd5af4dc8de1a57b0c746c1ce7411
+      commitTitle: 'fix: release what the commit holds, and verify it the same on
+        every system (#12)...'
+      sha: df5dc0b1ea52e0c1b149b54a250c4b529d51e666
       tags:
-      - v0.5.1
+      - v0.6.0
     path: common
   - git:
-      commitTitle: 'fix: refuse licence texts that link out of the brand (#7)...'
-      sha: 1312bf9a09b6e36261349ca51cb8373074a47a9e
+      commitTitle: 'fix: keep the rights of an artwork and take no source through
+        a link (#12)...'
+      sha: c579d57447ba638b3a2df1a28b9b9dc6b8050180
       tags:
-      - v0.5.1
+      - v0.6.0
     path: brand-base
   - git:
       commitTitle: 'feat: release 1.0.2 (#2)...'

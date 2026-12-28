@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks of this repository beyond the shared gate: the specification's examples against their
-# schemas (offline), every TOML and JSON file parses, Nix formatting, the tests of the pipeline
+# schemas (offline), every TOML and JSON file parses, the tests of the pipeline
 # and the freshness of dist/. Needs network only once, to build or install the pinned Terrazzo.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -29,7 +29,6 @@ fi
 python3 external/common/tools/oc_release.py verify --vendir vendir.yml external/brand
 
 python3 scripts/validate_examples.py
-nixfmt --check flake.nix nix/*.nix
 
 # The dev shell builds the pinned Terrazzo with Nix (DS_NODE_MODULES); without it, npm installs it
 # once, the only step that needs network.

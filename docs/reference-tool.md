@@ -11,7 +11,8 @@ Nix to build it; it names what is missing and how to install it. Findings, `--js
 the exit codes follow the [tooling contract](../external/common/spec/tooling.md) of common. The
 findings model and its output, the WCAG contrast ratio (the same as `brand.py` computes),
 `REUSE.toml`, SemVer and the comparison of a rebuild come from `oc_tools.py` of common, which ships
-in `tools/` next to `ds.py` and `oc_release.py`.
+in `tools/` next to `ds.py` and `oc_release.py`; `ds_colour.py` there converts the colour spaces of
+DTCG to sRGB as CSS Color 4 does.
 
 ## 💻 Command lines
 
@@ -40,6 +41,9 @@ whose Terrazzo packages have other versions than the pinned ones:
 1. the `node_modules` folder that the environment variable `DS_NODE_MODULES` names;
 2. `node_modules/` next to the base, in its own repository;
 3. `.ds-tools/node_modules/` of the design system, as `install` writes it.
+
+A Terrazzo that cannot run, because a package is missing or because it has not finished after five
+minutes, ends with exit code 2: it is no mistake in the token files.
 
 ### With Nix
 
@@ -78,11 +82,16 @@ The dev shell of design-system-base sets `DS_NODE_MODULES` the same way.
 `install` copies `package.json` and `package-lock.json` of the base into `.ds-tools/` of the design
 system and runs `npm ci --ignore-scripts` there, so neither the vendored base nor a product's own
 `package.json` is touched. It is the only step that needs network. `.ds-tools/` is git-ignored
-(`install` writes a `.gitignore` into it). `ds.py` uses the Terrazzo next to the base or in
-`.ds-tools/`, never one further up, and refuses a `.ds-tools/` whose package files differ from the
-base's, whose Terrazzo packages have other versions than the pinned ones, or that is in Git. It
-cannot check the code itself: in a design system you got as a folder from someone else, delete
-`.ds-tools/` and run `install` before `check` or `build`.
+(`install` writes a `.gitignore` into it). `install` always starts with an empty folder, so nothing
+of an earlier one stays, such as a `.npmrc`; it refuses a `.ds-tools` that is a symbolic link or in
+Git.
+
+`ds.py` uses the Terrazzo next to the base or in `.ds-tools/`, never one further up, and refuses a
+`.ds-tools/` whose package files differ from the base's, whose Terrazzo packages have other
+versions than the pinned ones, or that is in Git. Inside a repository `install`, `check` and `build`
+ask Git for that and stop with exit code 2 when Git is missing or cannot answer, for example because
+the folder belongs to another user. `ds.py` cannot check the code itself: in a design system you got
+as a folder from someone else, delete `.ds-tools/` and run `install` before `check` or `build`.
 
 ## 🚀 init
 
@@ -102,7 +111,8 @@ separate design system `scripts/release`. `--release` is the name of the release
 (`<owner>/<repository>`, by default with the brand's owner) and `--name` the display name. It never
 replaces a file and refuses a folder that holds more than `.git`, `external/`, `vendir.yml` and
 `vendir.lock.yml` (and, embedded, `brand/`, `VERSION` and `CHANGELOG.md`) unless `--force` adds
-the missing files only.
+the missing files only. It writes nothing through a symbolic link: a linked file stays as it is, a
+linked folder on the way stops it before it writes anything.
 
 ## ✅ check and build
 
@@ -113,14 +123,24 @@ the missing files only.
 
 - `build --check` rebuilds in a temporary folder and fails if that folder differs.
 - `build --since` compares with a previous release, a name map of a first migration or both
-  ([versions](../spec/checks.md#versions)). A name mapped to `null` has no token any more; a
-  missing line in the section Migration is a warning.
+  ([versions](../spec/checks.md#versions)). The previous release must match its manifest. It
+  reports removed tokens, changed `$type`s, removed modifiers and contexts, a changed default
+  context, removed files, a changed CSS prefix (read from `css/tokens.css` of both) and a changed
+  name. A name mapped to `null` has no token any more; a missing line in the section Migration is a
+  warning.
 - `out` in `design-system.json` sets the folder that `build` writes to without `--out`, relative to
-  `design-system.json`. A product that ignores `dist/` in Git, as many JavaScript repositories do,
-  either sets `out` (for example `"out": "dist/"`, giving `design/dist/`) or excludes the release
-  from the rule (`!/dist/`, `!/dist/design-system/`).
-- `build` replaces only a missing or empty folder or an earlier release of the same name, and
-  never one that is, contains or lies inside the sources, the brand release or the base.
+  `design-system.json` and inside the repository (the Git working tree, else the folder of
+  `design-system.json` or the product); `--out` may name any folder. A product that
+  ignores `dist/` in Git, as many JavaScript repositories do, either sets `out` (for example
+  `"out": "dist/"`, giving `design/dist/`) or excludes the release from the rule (`!/dist/`,
+  `!/dist/design-system/`).
+- `build` replaces only a missing or empty folder or an earlier release of the same name, and never
+  one that is, contains or lies inside the sources, the brand release or the base. It stops when
+  the folder holds files that the earlier release does not list, and changes nothing before the new
+  release is complete.
+- `build` neither writes nor compares through a symbolic link in the repository.
+- No source reaches the network: a `$ref` in a token file that does not start with `#` is refused
+  before Terrazzo runs.
 
 ## 📦 scripts/release
 
@@ -142,7 +162,8 @@ exec python3 -B external/design-system-base/tools/oc_publish.py . --title "Examp
 product's own `:root` overrides win. The first rule holds every token; after it, each group of
 tokens that the same modifiers change has rules of its own with only these tokens, so a duration
 that only `motion` changes is not repeated for every colour scheme and contrast, and a further
-modifier adds little to the file. The comments are the tokens' own `$description` and
+modifier adds little to the file. A value that would end its declaration early, such as a font name
+with a quote, stops the build. The comments are the tokens' own `$description` and
 `$deprecated`, once per token. Its selectors resolve the nearest ancestor exactly for up to
 two nested values of the same modifier ([switching and nesting](../spec/modes.md#switching-and-nesting));
 inside a third alternating level (light in dark in light), an element that sets only another

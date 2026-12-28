@@ -1,9 +1,7 @@
 """Tests of the adoption layer of tools/ds.py: `init`, `--json` findings and the exit codes."""
 
-import contextlib
 import importlib.machinery
 import importlib.util
-import io
 import json
 import os
 import shutil
@@ -121,6 +119,7 @@ class Adoption(unittest.TestCase):
         agents = (ds_dir / "AGENTS.md").read_text()
         self.assertIn("## Commands\n", agents)
         self.assertIn("`python3 external/design-system-base/tools/ds.py check .`", agents)
+        self.assertIn("tools/ds.py build . --since <previous dist>`", agents)
         written = [p for p in ds_dir.rglob("*") if p.is_file() and "external" not in p.parts]
         self.assertEqual([p.name for p in written if b"\r" in p.read_bytes()], [])
         self.assertIn(".ds-tools/", (ds_dir / ".gitignore").read_text().splitlines())

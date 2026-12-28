@@ -5,6 +5,7 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import io
+import itertools
 import json
 import os
 import re
@@ -13,8 +14,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
+from random import Random
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "example-co"
@@ -110,6 +112,57 @@ def css_rules(css):
     return rules
 
 
+def split_outside(text, separator):
+    """text split at a separator that stands in no brackets."""
+    parts, depth = [""], 0
+    for char in text:
+        depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(char, 0)
+        if char == separator and depth == 0:
+            parts.append("")
+        else:
+            parts[-1] += char
+    return [part.strip() for part in parts if part.strip()]
+
+
+def parse_selector(text):
+    """A complex selector of tokens.css as compounds from the ancestor to the element, each a list of
+    tests: ("root",), ("attribute", name, value or None) and ("is" or "not", [selectors])."""
+    compounds = []
+    for part in split_outside(text, " "):
+        tests, rest = [], part.removeprefix("*")
+        while rest:
+            if rest.startswith(":root"):
+                tests.append(("root",))
+                rest = rest.removeprefix(":root")
+            elif match := re.match(r'\[([a-z-]+)(?:="([^"]*)")?\]', rest):
+                tests.append(("attribute", match[1], match[2]))
+                rest = rest[match.end():]
+            else:
+                match = re.match(r":(is|not)\(", rest)
+                assert match, f"unknown selector {rest!r}"
+                end = next(i for i in range(match.end(), len(rest) + 1) if rest[:i].count("(") == rest[:i].count(")"))
+                inner = split_outside(rest[match.end():end - 1], ",")
+                tests.append((match[1], [parse_selector(s) for s in inner]))
+                rest = rest[end:]
+        compounds.append(tests)
+    return compounds
+
+
+def matches(selector, chain):
+    """Whether the last element of a chain of nested elements, each its attributes, matches."""
+    def test(found):
+        kind = found[0]
+        if kind == "root":
+            return len(chain) == 1
+        if kind == "attribute":
+            return found[1] in chain[-1] and found[2] in (None, chain[-1][found[1]])
+        return any(matches(s, chain) for s in found[1]) == (kind == "is")
+
+    *ancestors, own = selector
+    return all(map(test, own)) and (not ancestors or any(
+        matches(ancestors, chain[:n]) for n in range(1, len(chain))))
+
+
 class Pipeline(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -141,7 +194,7 @@ class Pipeline(unittest.TestCase):
     def test_fixture_passes_the_check(self):
         code, out, err = run("check", FIXTURE)
         self.assertEqual(code, 0, err)
-        self.assertIn("4 permutation(s), 16 contrast pair(s): ok", out)
+        self.assertIn("4 permutation(s), 17 contrast pair(s): ok", out)
 
     def test_name_lint_reports_excluded_names_and_unknown_roles(self):
         ds_dir = self.copy()
@@ -259,7 +312,9 @@ class Pipeline(unittest.TestCase):
 
     def test_colours_need_an_srgb_value(self):
         oklch = {"colorSpace": "oklch", "components": [0.7, 0.1, 180]}
-        self.assertEqual(ds.rgba({**oklch, "hex": "#33aa99"})[0][0], 0.2)
+        self.assertEqual(ds.rgba({**oklch, "hex": "#4bb3a1"})[0], [0x4b / 255, 0xb3 / 255, 0xa1 / 255])
+        with self.assertRaisesRegex(ValueError, "hex #33aa77 does not match the components"):
+            ds.rgba({**oklch, "hex": "#33aa77"})
         shadow = {"$type": "shadow", "$value": {"color": oklch}}
         problems = ds.colour_problems({"permutations": [{"input": {}, "tokens": {
             "shadow.raised": shadow, "x-glow.default": {"$type": "color", "$value": oklch},
@@ -270,7 +325,7 @@ class Pipeline(unittest.TestCase):
         edit(ds_dir / "src" / "modes" / "dark.json", lambda d: d.update(
             {"x-glow": {"$type": "color", "default": {"$value": oklch}}}))
         edit(ds_dir / "src" / "modes" / "light.json", lambda d: d.update(
-            {"x-glow": {"$type": "color", "default": {"$value": {**oklch, "hex": "#33aa99"}}}}))
+            {"x-glow": {"$type": "color", "default": {"$value": {**oklch, "hex": "#4bb3a1"}}}}))
         code, _, err = run("check", ds_dir)
         self.assertEqual(code, 1, "an oklch colour without hex outside contrast pairs fails")
         self.assertIn("error: x-glow.default [colorScheme=dark, contrast=standard]: colour space", err)
@@ -561,7 +616,145 @@ class Pipeline(unittest.TestCase):
             "content.on-x-glow: no fill x-glow.default for it",
         ])
 
+    def test_a_web_design_system_checks_its_text_and_its_focus_ring(self):
+        def findings(*pairs, outputs=("json", "contrast", "css"), more=(), types=()):
+            ids = ["surface.default", "content.default", "border.focus", *more]
+            tokens = {i: {"$type": dict(types).get(i, "color"), "$value": srgb("#ffffff")} for i in ids}
+            pairs = [dict(zip(("foreground", "background", "kind"), p)) for p in pairs]
+            found = ds.pair_problems({"permutations": [{"input": {}, "tokens": tokens}]},
+                                     {"contrast": {"pairs": pairs}, "outputs": list(outputs)})
+            return [(f.level, f.where, f.message.partition(" in design-system")[0]) for f in found]
+
+        text = ("content.default", "surface.default")
+        focus = ("border.focus", "surface.default", "non-text")
+        lost_text = ("content.default", "no contrast pair of the kind text with surface.default")
+        lost_focus = ("border.focus", "no contrast pair of the kind non-text with surface.default")
+        self.assertEqual(findings(text, focus), [])
+        self.assertEqual(findings(), [("error", *lost_text), ("error", *lost_focus)])
+        self.assertEqual(findings((*text, "non-text"), focus), [("error", *lost_text)])
+        self.assertEqual(findings(outputs=("json", "contrast", "ts")),
+                         [("warning", *lost_text), ("warning", *lost_focus)])
+        # Every other colour that is read or seen is a warning until some pair checks it.
+        more = ["border.input", "border.default", "content.muted", "content.disabled", "content.inverse",
+                "danger.text", "content.x-note", "content.on-action", "action.default", "action.hover", "action.pressed"]
+        alone = "in no contrast pair, so nothing checks that it can be read or seen"
+        self.assertEqual(findings(text, focus, ("content.on-action", "action.default", "non-text"),
+                                  ("content.on-action", "action.pressed"), more=more), [
+            ("warning", "border.input", alone), ("warning", "content.inverse", alone),
+            ("warning", "content.muted", alone),
+            ("warning", "content.on-action", "has only a non-text pair with action.default, so its text may be "
+                                             "unreadable"),
+            ("warning", "content.on-action", "no contrast pair with action.hover"),
+            ("warning", "danger.text", alone)])
+        # A pair takes only colours: what is none gives a warning instead of advice nobody can follow.
+        unchecked = lambda token, pair: ("warning", pair[0], f"{token} is no token of the $type color, so nothing "
+                                         f"checks the contrast of {pair[0]} on {pair[1]}")
+        self.assertEqual(findings(text, types={"border.focus": "border"}), [unchecked("border.focus", focus)])
+        self.assertEqual(findings(types={"surface.default": "gradient"}),
+                         [unchecked("surface.default", text), unchecked("surface.default", focus)])
+        self.assertEqual(findings(text, focus, ("content.on-action", "action.default"), types={"action.hover": "gradient"},
+                                  more=["content.on-action", "action.default", "action.hover"]),
+                         [unchecked("action.hover", ("content.on-action", "action.hover"))])
+        # The hint names only a background that exists.
+        hints = [f.hint for f in ds.pair_problems({"permutations": [{"input": {}, "tokens": {
+            i: {"$type": "color"} for i in ("content.inverse", "content.muted", "surface.default")}}]},
+            {"contrast": {"pairs": []}})]
+        self.assertEqual(hints, [
+            "add a pair of content.inverse and the background it stands on to contrast.pairs in design-system.json",
+            'add {"foreground": "content.muted", "background": "surface.default"} to contrast.pairs in '
+            "design-system.json"])
+        ds_dir = self.copy()
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["border"].pop("focus", None))
+        for mode in (ds_dir / "src" / "modes").glob("*.json"):
+            edit(mode, lambda d: d.get("border", {}).pop("focus", None))
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["border"].update(focus={
+            "$type": "border", "$description": "Focus ring", "$value": {
+                "color": srgb("#1a1a1a"), "width": {"value": 2, "unit": "px"}, "style": "solid"}}))
+        edit(ds_dir / ds.CONFIG, lambda c: c["contrast"].update(pairs=[
+            p for p in c["contrast"]["pairs"] if p["foreground"] != "border.focus"]))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("warning: border.focus: border.focus is no token of the $type color", err)
+        shutil.rmtree(ds_dir)
+        ds_dir = self.copy()
+        edit(ds_dir / ds.CONFIG, lambda c: c["contrast"].update(pairs=[
+            p for p in c["contrast"]["pairs"] if (p["foreground"], p["background"]) != text]))
+        code, _, err = run("check", ds_dir)
+        self.assertEqual(code, 1, err)
+        self.assertIn("error: content.default: no contrast pair of the kind text with surface.default in "
+                      "design-system.json, which every web page needs\n  hint: add "
+                      '{"foreground": "content.default", "background": "surface.default"} to contrast.pairs', err)
+
+    def test_a_dimension_is_in_px_or_rem(self):
+        ds_dir = self.copy()
+
+        def use_em(tokens):
+            tokens["text"]["body"]["$value"].update(
+                fontSize={"value": 40, "unit": "px"}, letterSpacing={"value": 0.02, "unit": "em"})
+            tokens["radius"]["control"]["$value"] = {"value": 0.5, "unit": "em"}
+        edit(ds_dir / "src" / "semantic.json", use_em)
+        code, out, _ = run("check", ds_dir, "--json")
+        self.assertEqual(code, 1, out)
+        errors = {f["where"]: (f["message"], f["hint"]) for f in json.loads(out)["findings"] if f["level"] == "error"}
+        self.assertEqual(errors, {
+            "text.body": ("letterSpacing: 0.02em is no dimension of DTCG 2025.10, which has px and rem",
+                          "write it in px or rem, for the font size of text.body 0.8px"),
+            "radius.control": ("0.5em is no dimension of DTCG 2025.10, which has px and rem", "write it in px or rem")})
+        edit(ds_dir / "src" / "semantic.json", lambda d: (
+            d["text"]["body"]["$value"].update(letterSpacing={"value": 0.8, "unit": "px"}),
+            d["radius"]["control"].update({"$value": {"value": 0.25, "unit": "rem"}})))
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        ts = (ds_dir / "dist" / "ts" / "tokens.ts").read_text()
+        self.assertIn('"letterSpacing": 0.8', ts)
+        self.assertIn('"radiusControl": 4', ts)
+
+    def test_the_type_of_a_token_fits_its_name(self):
+        tokens = {"space.2": "number", "radius.control": "color", "radius.x-odd": "color", "space.4": "dimension",
+                  "font.weight.bold": "number", "border.width": "dimension", "border.input": "color",
+                  "action.default": "gradient", "content.on-x-glow": "gradient", "x-own.thing": "string",
+                  "shadow.color": "shadow"}
+        resolved = {"permutations": [{"input": {}, "tokens": {i: {"$type": t} for i, t in tokens.items()}}] * 2}
+        problems = ds.type_problems(resolved, "x-")
+        self.assertEqual(problems, ["space.2: has the $type number, not dimension, as its name says",
+                                    "radius.control: has the $type color, not dimension, as its name says",
+                                    "shadow.color: has the $type shadow, not color, as its name says"])
+        self.assertEqual({p.level for p in problems}, {"warning"})
+        # Every group and intent of the vocabulary has a type.
+        groups = [*VOCABULARY["groups"], *VOCABULARY["intents"]]
+        self.assertEqual([g for g in groups if not any(p.fullmatch(f"{g}.default") for p, _ in ds.TYPES)], [])
+
+    # Terrazzo
+
+    def test_a_broken_or_hanging_terrazzo_is_no_mistake_in_the_tokens(self):
+        modules = Path(self.tmp.name) / "broken-modules"
+        shutil.copytree(ROOT / "node_modules" / "@terrazzo", modules / "@terrazzo")  # without what it needs
+        with mock.patch.dict(os.environ, {ds.NODE_MODULES_ENV: str(modules)}):
+            code, _, err = run("check", FIXTURE)
+        self.assertEqual(code, 2, err)
+        self.assertIn("error: Terrazzo: cannot run: ", err)
+        self.assertNotIn("fix the token file", err)
+        with mock.patch.object(ds, "TERRAZZO_TIMEOUT", 0.01):
+            code, _, err = run("check", FIXTURE)
+        self.assertEqual(code, 2, err)
+        self.assertIn("error: Terrazzo: did not finish within 0.01 seconds and was stopped", err)
+
     # outputs
+
+    def test_the_catalogue_shows_the_colours_it_measures(self):
+        tokens = {"surface.default": srgb("#0b1120"), "surface.raised": srgb("#ffffff", 0.1),
+                  "content.default": srgb("#ffffff")}
+        resolved = {"modifiers": {}, "permutations": [{"input": {}, "tokens": {
+            i: {"$type": "color", "$value": v} for i, v in tokens.items()}}]}
+        report, problems = ds.contrast(resolved, {"contrast": {"pairs": [
+            {"foreground": "content.default", "background": "surface.raised"}]}})
+        self.assertEqual(problems, [])
+        page = ds.build_catalog({"release": "example-co/design-system"}, "1.0.0", resolved, report, None)
+        self.assertIn('style="color:#ffffff;background:#232936">Aa</span>', page, "composited, not over the page")
+        self.assertIn('<tr><th scope="col">Pair</th><th scope="col">Kind</th><th scope="col">default</th></tr>', page)
+        self.assertIn('<tr><th scope="row"><code>content.default</code> on <code>surface.raised</code></th>', page)
+        self.assertIn('<tr><th scope="row"><code>text.body</code>', self.read("catalog/index.html"))
+        self.assertNotRegex(self.read("catalog/index.html"), "<th>|<tr><td>")
 
     def test_css_switches_every_modifier_by_attribute_and_system_setting(self):
         css = self.read("css/tokens.css")
@@ -624,6 +817,86 @@ class Pipeline(unittest.TestCase):
         self.assertIn("  /* Raised surfaces */\n  --ds-shadow-raised:", css)
         self.assertEqual(css.count("/* Shadow colour */"), 1, "not on the shadow that refers to it")
         self.assertEqual(css.count("/* Body text */\n  --ds-text-body"), 1, "not on every part of the style")
+
+    def test_a_description_never_becomes_a_declaration(self):
+        texts = {"space.1": "Step one\n---\nDetails", "space.2": "Step\n--ds-space-1: 99px;\n// more",
+                 "space.3": "x */ --ds-space-1: 98px; /*\n*/ } body { color: red } /*",
+                 "space.4": "First\n--ds-space-9: 1px;"}
+        ds_dir = self.copy()
+
+        def describe(tokens):
+            for token_id, text in texts.items():
+                tokens["space"][token_id.partition(".")[2]]["$description"] = text
+            tokens["radius"]["panel"]["$deprecated"] = "x */ --ds-space-1: 97px; /*\n--ds-space-1: 96px;"
+        edit(ds_dir / "src" / "semantic.json", describe)
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        css = (ds_dir / "dist" / "css" / "tokens.css").read_text()
+        self.assertEqual(css_rules(css), css_rules(self.read("css/tokens.css")), "only comments differ")
+        self.assertIn("  /* Step one --- Details */\n  --ds-space-1: 4px;", css)
+
+    def test_a_value_that_breaks_the_css_stops_the_build(self):
+        ds_dir = self.copy()
+        text = lambda value: lambda d: d.update({"x-note": {"text": {"$type": "string", "$value": value}}})
+        edit(ds_dir / "src" / "semantic.json", text("a; --ds-space-1: 99px"))
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 1, err)
+        self.assertIn("CSS cannot hold this value of a token: --ds-x-note-text: a; --ds-space-1: 99px;", err)
+        # A value that Terrazzo leaves out would be a variable that products miss.
+        edit(ds_dir / "src" / "semantic.json", text(""))
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 1, err)
+        self.assertIn("error: x-note.text: has no variable in css/tokens.css\n", err)
+        self.assertFalse((ds_dir / "dist").exists())
+
+    def test_a_font_name_that_css_cannot_hold_is_refused(self):
+        ds_dir = self.copy()
+        names = lambda *value: lambda d: d["font"]["body"].update({"$value": [*value, "serif"]})
+        for name in ('"Example Sans"', '"Example" "Sans"', "Example\\", "Example\nSans"):
+            edit(ds_dir / "src" / "semantic.json", names(name))
+            code, _, err = run("check", ds_dir)
+            self.assertEqual(code, 1, name)
+            self.assertIn(f"error: font.body: the font name {name!r} holds a double quote, a backslash or", err)
+        edit(ds_dir / "src" / "semantic.json", names("Example's Sans"))
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("--ds-font-body: \"Example's Sans\", serif;", (ds_dir / "dist/css/tokens.css").read_text())
+        # Without the css output, any name is fine.
+        edit(ds_dir / "src" / "semantic.json", names('Example "Sans"'))
+        edit(ds_dir / ds.CONFIG, lambda c: c.update(outputs=["json", "contrast", "ts"]))
+        self.assertEqual(run("check", ds_dir)[0], 0)
+
+    def test_nested_elements_get_the_values_of_their_nearest_contexts(self):
+        """Evaluates the selectors as a browser does, for random nested elements within the documented
+        limit (docs/reference-tool.md): at most two values of one modifier on the way to an element."""
+        modifiers = {"colorScheme": {"contexts": ["light", "dark"], "default": "light"},
+                     "contrast": {"contexts": ["standard", "high"], "default": "standard"},
+                     "motion": {"contexts": ["full", "reduced"], "default": "full"}}
+        names = list(modifiers)
+        inputs = [dict(zip(names, c)) for c in itertools.product(*(m["contexts"] for m in modifiers.values()))]
+        depends = {"both": names[:2], "scheme": names[:1], "motion": names[2:], "all": names, "none": []}
+        value = lambda token, input: " ".join(input[n] for n in depends[token])
+        permutations = [{"input": i, "tokens": {t: {"$type": "string", "$value": value(t, i)} for t in depends}}
+                        for i in inputs]
+        entries, _ = ds.css_entries({"modifiers": modifiers, "permutations": permutations})
+        for entry in entries:
+            entry["parsed"] = [parse_selector(s) for s in entry["selectors"]]
+        random = Random(20)
+        for _ in range(3000):
+            system = {n: random.choice(m["contexts"]) for n, m in modifiers.items()}
+            media = {ds.MEDIA[n, c] for n, c in system.items() if c != modifiers[n]["default"]}
+            chain = [{} for _ in range(random.randint(1, 6))]
+            for name, modifier in modifiers.items():
+                for element in random.sample(chain, min(len(chain), random.randint(0, 2))):
+                    element[ds.attribute(name)] = random.choice(modifier["contexts"])
+            shown = {}
+            for depth in range(len(chain)):  # custom properties inherit; of the rules that match, the last wins
+                for entry in entries:
+                    if set(entry["media"]) <= media and any(matches(s, chain[:depth + 1]) for s in entry["parsed"]):
+                        shown.update({t: value(t, entry["input"]) for t in entry["include"] or depends})
+            wanted = {n: next((e[ds.attribute(n)] for e in reversed(chain) if ds.attribute(n) in e), system[n])
+                      for n in names}
+            self.assertEqual(shown, {t: value(t, wanted) for t in depends}, (chain, system))
 
     def test_css_structure(self):
         resolved = json.loads(self.read("json/tokens.json"))
@@ -775,11 +1048,10 @@ class Pipeline(unittest.TestCase):
 
     @unittest.skipIf(os.geteuid() == 0, "root removes read-only folders")
     def test_build_reports_a_folder_it_cannot_replace(self):
-        out = Path(self.tmp.name) / "locked-release"
-        locked = out / "locked"
-        locked.mkdir(parents=True)
+        locked = Path(self.tmp.name) / "locked"
+        out = locked / "release"
+        out.mkdir(parents=True)
         (out / "manifest.json").write_text('{"name": "example-co/design-system"}\n')
-        (locked / "file").write_text("kept\n")
         locked.chmod(0o500)
         try:
             code, _, err = run("build", FIXTURE, "--out", out)
@@ -787,6 +1059,35 @@ class Pipeline(unittest.TestCase):
             locked.chmod(0o700)
         self.assertEqual(code, 1)
         self.assertIn(f"error: {out}: cannot replace it: ", err)
+        self.assertEqual([p.name for p in out.iterdir()], ["manifest.json"], "the earlier release stays")
+
+    def test_a_build_keeps_files_that_somebody_added_to_the_release(self):
+        ds_dir = self.copy()
+        self.assertEqual(run("build", ds_dir)[0], 0)
+        (ds_dir / "dist" / "notes.md").write_text("mine\n")
+        (ds_dir / "dist" / ".DS_Store").write_text("")
+        code, _, err = run("build", ds_dir)
+        self.assertEqual(code, 1, err)
+        self.assertIn("error: dist: holds files that are no part of the release and would be lost: notes.md\n", err)
+        self.assertTrue((ds_dir / "dist" / "notes.md").exists())
+        (ds_dir / "dist" / "notes.md").unlink()
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(outputs=["json", "contrast", "ts"]))
+        self.assertEqual(run("build", ds_dir)[0], 0, "a file of the earlier release goes without a question")
+        self.assertFalse((ds_dir / "dist" / "css" / "tokens.css").exists())
+
+    def test_an_interrupted_build_leaves_the_earlier_release(self):
+        ds_dir = self.copy()
+        self.assertEqual(run("build", ds_dir)[0], 0)
+
+        def interrupted(_, target, *args, **options):
+            Path(target).mkdir()
+            (Path(target) / "part").write_text("")
+            raise KeyboardInterrupt
+        with mock.patch.object(shutil, "copytree", interrupted), self.assertRaises(KeyboardInterrupt):
+            run("build", ds_dir)
+        self.assertEqual(ds.oc_release.verify(ds_dir / "dist"), [])
+        self.assertEqual(run("build", ds_dir)[0], 0)
+        self.assertEqual([p.name for p in ds_dir.glob(".dist*")], [], "nothing is left next to it")
 
     def test_builds_are_deterministic_and_check_detects_drift(self):
         other = Path(self.tmp.name) / "again"
@@ -892,7 +1193,7 @@ class Pipeline(unittest.TestCase):
             os.environ["PATH"] = path
         self.assertEqual(code, 0, err)
         tools = ds_dir / ds.DS_TOOLS
-        self.assertEqual((tools / "args").read_text(), "ci --ignore-scripts --no-audit --no-fund")
+        self.assertEqual((tools / "args").read_text(), "ci --ignore-scripts --include=dev --workspaces=false --no-audit --no-fund")
         for name in ("package.json", "package-lock.json"):
             self.assertEqual((tools / name).read_bytes(), (ROOT / name).read_bytes())
         self.assertEqual((tools / ".gitignore").read_text().splitlines()[-1], "*")
@@ -1390,6 +1691,10 @@ class Pipeline(unittest.TestCase):
         shutil.copytree(self.dist, previous)
         edit(previous / "json" / "tokens.json", lambda d: [
             p["tokens"]["radius.panel"].update({"$deprecated": True}) for p in d["permutations"]])
+        code, _, err = run("build", ds_dir, "--out", ds_dir / "next", "--since", previous)
+        self.assertEqual(code, 2, "a previous release that was changed proves nothing")
+        self.assertIn("it differs from its manifest: json/tokens.json: content differs", err)
+        rerelease(previous, lambda manifest: None)
         (ds_dir / "CHANGELOG.md").write_text((ds_dir / "CHANGELOG.md").read_text().replace(
             "### Removed", "### Migration\n\n- Use radius.control.\n\n### Removed"))
         code, _, err = run("build", ds_dir, "--out", ds_dir / "next", "--since", previous)
@@ -1398,6 +1703,48 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 2, "a --since that is no release is a usage error")
         self.assertEqual(ds.breaking("0.1.0", "0.2.0"), True)
         self.assertEqual(ds.breaking("1.1.0", "1.2.0"), False)
+
+    def test_build_since_finds_every_change_that_breaks_products(self):
+        ds_dir = self.copy()
+        # The same release again changes nothing, whatever a patch may change.
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["space"]["1"].update({"$value": {"value": 5, "unit": "px"}}))
+        code, _, err = run("build", ds_dir, "--since", self.dist)
+        self.assertEqual(code, 0, err)
+        edit(ds_dir / ds.CONFIG, lambda d: d.update(
+            cssPrefix="shop", release="example-co/other", outputs=["json", "contrast", "css"]))
+        edit(ds_dir / "src" / "semantic.json", lambda d: d["radius"].update(
+            control={"$type": "number", "$value": 4, "$description": "Controls"}))
+
+        def fewer_modes(resolver):
+            resolver["modifiers"].pop("contrast")
+            resolver["resolutionOrder"].remove({"$ref": "#/modifiers/contrast"})
+            resolver["modifiers"]["colorScheme"]["default"] = "dark"
+        edit(ds_dir / "src" / "example.resolver.json", fewer_modes)
+        shutil.rmtree(ds_dir / "dist")
+        code, out, _ = run("build", ds_dir, "--since", self.dist, "--json")
+        self.assertEqual(code, 1, out)
+        errors = [(f["where"], f["message"]) for f in json.loads(out)["findings"] if f["level"] == "error"]
+        end = " since 1.0.0 without a major version"
+        self.assertEqual(errors, [(where, message + end) for where, message in (
+            ("release", "renamed from example-co/design-system to example-co/other"),
+            ("cssPrefix", "every CSS variable renamed from --ds-… to --shop-…"),
+            ("modifier colorScheme", "default changed from light to dark"),
+            ("modifier contrast", "removed"),
+            ("radius.control", "$type changed from dimension to number"),
+            ("catalog/index.html", "file removed from the release"),
+            ("ts/tokens.ts", "file removed from the release"))])
+        self.assertFalse((ds_dir / "dist").exists())
+        before = {"name": "x", "prefix": None, "files": {"LICENSES/MIT.txt"}, "tokens": {}, "modifiers": {
+            "colorScheme": {"contexts": ["light", "dark"], "default": "light"}}}
+        after = {**before, "files": set(), "modifiers": {"colorScheme": {"contexts": ["light"], "default": "light"}}}
+        self.assertEqual([change[:2] for change in ds.breaking_changes(before, after)],
+                         [("modifier colorScheme", "context dark removed")])
+        # A major version with migration notes may do all of it.
+        (ds_dir / "VERSION").write_text("2.0.0\n")
+        with (ds_dir / "CHANGELOG.md").open("a") as changelog:
+            changelog.write("\n## [2.0.0]\n\n### Migration\n\n- Everything is new.\n")
+        code, _, err = run("build", ds_dir, "--since", self.dist)
+        self.assertEqual(code, 0, err)
 
     def test_the_version_needs_an_entry_in_the_changelog(self):
         ds_dir = self.copy()

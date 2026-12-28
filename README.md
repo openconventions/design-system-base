@@ -81,6 +81,9 @@ The tests contain a complete [example design system](tests/fixtures/example-co/)
 `scripts/check` is the gate and `scripts/build` rebuilds `dist/`, both in the Nix dev shell. Start
 with [how to contribute][contributing] and [AGENTS.md](AGENTS.md).
 
+`scripts/release` makes the release of the version in `VERSION`: `--dry-run` tries it, and only
+`--publish` pushes the tag and publishes.
+
 ## 📜 Licence
 
 Code and schemas: Apache-2.0. Specification, vocabulary and documentation: CC BY 4.0. The logo keeps

@@ -72,17 +72,25 @@ function variableOf(name, comments) {
 }
 
 /**
+ * One declaration as Terrazzo writes it. A value holds no line break, brace, semicolon, comment or
+ * quote outside a closed string: any of them would end the declaration early or swallow the next.
+ */
+const DECLARATION = /^--[\w-]+: (?:"[^"\\]*"|\/(?!\*)|[^"'{};\\/])+;$/;
+
+/**
  * Wraps the declarations of one permutation in the rule ds.py computed for it. The comments are the
- * token's own description and deprecation, in the rule with comments and once per token; those of
- * Terrazzo go, since it gives a token that others refer to the description of the referring one.
+ * token's own description and deprecation, in the rule with comments and once per token.
  */
 function prepare(entry, contents, comments) {
   let last = "";
   const lines = contents
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => /^(--|\/\/)/.test(line)) // declarations, and Terrazzo's probe of the indentation
     .flatMap((line) => {
+      // Terrazzo also passes //css// to find the indentation.
+      if (line !== "//css//" && !DECLARATION.test(line)) {
+        throw new Error(`CSS cannot hold this value of a token: ${line}`);
+      }
       const token = entry.comments ? variableOf(line.split(":")[0], comments) : "";
       const notes = token && token !== last ? comments[token].map((note) => `/* ${note} */`) : [];
       last = token;
@@ -98,6 +106,24 @@ function prepare(entry, contents, comments) {
     rule = `@media ${entry.media.join(" and ")} {\n  ${rule}\n}`;
   }
   return `/* ${entry.label} */\n${rule}`;
+}
+
+/**
+ * The plugin @terrazzo/plugin-css without its own comments. It writes a $description as it is, so one
+ * with several lines or a comment end would leave the comment and become a declaration; and it gives a
+ * token that others refer to the description of the referring one.
+ */
+export function withoutComments(plugin) {
+  const meta = { "plugin-css": { description: "" } };
+  return {
+    ...plugin,
+    transform: (context) =>
+      plugin.transform({
+        ...context,
+        setTransform: (id, params) =>
+          context.setTransform(id, { ...params, meta: { ...params.meta, ...meta } }),
+      }),
+  };
 }
 
 /**
