@@ -141,7 +141,9 @@ class PreparedRepository(unittest.TestCase):
         (ds_dir / ".DS-tools").mkdir()
         (ds_dir / ".DS-tools" / "cli.js").write_text("")
         self.assertFalse(ds.tracked(ds_dir, ds.DS_TOOLS))
-        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1"):
+        # Without the configuration of the machine, which may trust every folder, as in a CI job.
+        with mock.patch.dict(os.environ, GIT_TEST_ASSUME_DIFFERENT_OWNER="1", GIT_CONFIG_GLOBAL=os.devnull,
+                             GIT_CONFIG_NOSYSTEM="1"):
             with self.assertRaises(ds.Failure) as raised:
                 ds.tracked(ds_dir, ds.DS_TOOLS)
             self.assertEqual(raised.exception.code, 2)
